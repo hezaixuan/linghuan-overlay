@@ -10,7 +10,8 @@ linghuan-site/
 │  ├─ style.css               全站样式
 │  ├─ main.js                 进场动画 / 锚点滚动 / 复制邮箱 / 年份
 │  ├─ icon.ico                站点图标
-│  └─ screenshot-douyin.png   首屏真实窗口截图
+│  ├─ screenshot-scene.jpg    首屏使用场景截图（小窗悬浮在游戏画面上）
+│  └─ icon.ico                站点图标
 └─ .nojekyll                  关闭 Jekyll 处理
 ```
 

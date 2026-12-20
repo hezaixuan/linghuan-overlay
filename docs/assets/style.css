@@ -240,29 +240,34 @@ section[id] { scroll-margin-top: 78px; }
 }
 
 /* ---------- Hero ---------- */
-.hero { padding: 76px 0 64px; }
+.hero { padding: 58px 0 60px; }
 .hero .wrap {
-  display: grid;
-  grid-template-columns: 1.08fr 0.92fr;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 56px;
+  gap: 30px;
+}
+.hero-copy {
+  max-width: 760px;
+  margin: 0 auto;
+  text-align: center;
 }
 .hero h1 {
-  margin: 20px 0 18px;
+  margin: 16px 0 14px;
   font-size: clamp(38px, 5vw, 60px);
   line-height: 1.14;
   letter-spacing: -1px;
   font-weight: 800;
 }
 .hero .lead {
-  margin: 0 0 28px;
-  max-width: 540px;
+  margin: 0 auto 28px;
+  max-width: 580px;
   color: var(--muted);
   font-size: 16px;
   line-height: 1.85;
 }
 .hero .lead b { color: #cfdcf5; font-weight: 600; }
-.hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 26px; }
+.hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-bottom: 26px; }
 .hero-meta {
   display: flex;
   flex-wrap: wrap;
@@ -270,19 +275,21 @@ section[id] { scroll-margin-top: 78px; }
   margin: 0;
   padding: 0;
   list-style: none;
+  justify-content: center;
   color: var(--muted-2);
   font-size: 13px;
 }
 .hero-meta li { display: inline-flex; align-items: center; gap: 7px; }
 .hero-meta svg { width: 14px; height: 14px; color: var(--accent); }
 
-/* 右侧窗口演示 */
+/* 使用场景展示 */
 .demo-stage {
   position: relative;
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 18px 0 4px;
+  padding: 10px 0 4px;
 }
 .demo-glow {
   position: absolute;
@@ -294,9 +301,9 @@ section[id] { scroll-margin-top: 78px; }
 .shot-frame {
   position: relative;
   z-index: 1;
-  width: min(100%, 384px);
+  width: min(100%, 980px);
   margin: 0;
-  border-radius: 14px;
+  border-radius: 16px;
   overflow: hidden;
   border: 1px solid #2b3040;
   background: #0c0d12;
@@ -791,7 +798,7 @@ section[id] { scroll-margin-top: 78px; }
 /* ---------- 响应式 ---------- */
 @media (max-width: 980px) {
   .hero { padding: 52px 0 48px; }
-  .hero .wrap { grid-template-columns: 1fr; gap: 44px; }
+  .hero .wrap { gap: 32px; }
   .hero .lead { max-width: 620px; }
   .demo-stage { padding: 6px 0 10px; }
   .features { grid-template-columns: repeat(2, 1fr); }
