@@ -84,6 +84,63 @@
     });
   });
 
+  // 下载页：探测各条加速线路是否可用，主按钮自动切到优先级最高且可用的那条
+  (function () {
+    var cards = document.querySelectorAll('.dl-card[data-dl]');
+    if (!cards.length || typeof fetch !== 'function' || typeof AbortController !== 'function') return;
+    var names = ['线路一', '线路二', '线路三', '线路四', '线路五', '线路六'];
+    cards.forEach(function (card) {
+      var main = card.querySelector('.dl-main');
+      var links = Array.prototype.slice.call(card.querySelectorAll('a[data-mirror]'));
+      var lineEl = card.querySelector('[data-line-name]');
+      if (!main || !links.length) return;
+      var urls = links.map(function (a) { return a.href; });
+      var alive = urls.map(function () { return false; });
+      var pending = urls.length;
+      var decided = false;
+
+      function decide() {
+        if (decided) return;
+        decided = true;
+        for (var i = 0; i < alive.length; i++) {
+          if (alive[i]) {
+            main.href = urls[i];
+            if (lineEl) lineEl.textContent = '已自动选择：' + names[i] + ' · 点击直接下载';
+            return;
+          }
+        }
+        if (lineEl) lineEl.textContent = '若下载没有开始，请点下方「换条线路」';
+      }
+
+      urls.forEach(function (url, i) {
+        var ctrl = new AbortController();
+        var over = false;
+        var timer = setTimeout(function () {
+          over = true;
+          try { ctrl.abort(); } catch (e) {}
+          if (--pending <= 0) decide();
+        }, 4000);
+        fetch(url, { mode: 'no-cors', cache: 'no-store', signal: ctrl.signal })
+          .then(function () {
+            clearTimeout(timer);
+            try { ctrl.abort(); } catch (e) {}
+            if (over) return;
+            over = true;
+            alive[i] = true;
+            if (--pending <= 0) decide();
+          })
+          .catch(function () {
+            clearTimeout(timer);
+            if (over) return;
+            over = true;
+            if (--pending <= 0) decide();
+          });
+      });
+      // 最多等 2 秒收集结果，之后按优先级选一条
+      setTimeout(decide, 2000);
+    });
+  })();
+
   function fallbackCopy(text) {
     try {
       var ta = document.createElement('textarea');
