@@ -110,12 +110,12 @@
     <div class="stat-card">
       <div class="stat-k">便携版 · 实际下载量</div>
       <div class="stat-v wait" id="v-gh-portable">…</div>
-      <div class="stat-s">GitHub Release 计数 · 经加速线路下载一般也会计入</div>
+      <div class="stat-s" id="s-gh-portable">GitHub Release 计数 · 经加速线路下载一般也会计入</div>
     </div>
     <div class="stat-card">
       <div class="stat-k">源码版 · 实际下载量</div>
       <div class="stat-v wait" id="v-gh-source">…</div>
-      <div class="stat-s">GitHub Release 计数 · 经加速线路下载一般也会计入</div>
+      <div class="stat-s" id="s-gh-source">GitHub Release 计数 · 经加速线路下载一般也会计入</div>
     </div>
   </section>
 
@@ -125,8 +125,8 @@
   </div>
 
   <p class="stats-note">
-    <b>怎么看这两个数：</b>「点击次数」是下载页按钮被点了多少下，可能有人点了没下完，或者同一人点了多次；「实际下载量」是 GitHub 自己统计的文件下载次数，更接近真实下载数，但加速线路若缓存了文件，缓存命中那部分不会重复计入 GitHub。<br>
-    <b>计数说明：</b>点击次数由第三方免费计数器（abacus）统计，实际下载量来自 GitHub 官方接口；两处都只统计次数，不涉及访客身份或任何个人信息。
+    <b>为什么实际下载量要从基线起算：</b>GitHub 的下载计数从 Release 发布那一刻开始，会把调试网站、测试下载、页面自动探测线路等所有请求都算进去（而且「请求过一次」就算一次，不管有没有下完）。12-20 17:05 之前的 54 / 32 次基本都是我自己测试产生的，所以实际下载量卡片显示的是<b>基线（12-20 17:05）之后的新增次数</b>，卡片下方同时写着累计数。<br>
+    <b>怎么看这两个数：</b>「点击次数」是下载页按钮被点了多少下，可能有人点了没下完，或者同一人点了多次；「新增下载量」是基线之后 GitHub 统计到的文件下载次数，更接近真实下载数，但加速线路若缓存了文件，缓存命中那部分不会重复计入 GitHub（也就是可能比真实少）。两者都只统计次数，不涉及访客身份或任何个人信息。
   </p>
 
   <a class="stats-back" href="index.html">← 返回网站首页</a>
@@ -137,6 +137,8 @@
   'use strict';
   var COUNTER = 'https://abacus.jasoncameron.dev/get/hezaixuan-linghuan/';
   var RELEASE_API = 'https://api.github.com/repos/hezaixuan/linghuan-overlay/releases/latest';
+  // 基线：Release 发布后调试、测试、线路探测产生的下载计数（2026-12-20 17:05 实测值）
+  var BASELINE = { portable: 54, source: 32, at: '2026-12-20 17:05' };
 
   function $(id) { return document.getElementById(id); }
   function fmt(n) { return typeof n === 'number' && isFinite(n) ? String(n) : '—'; }
@@ -197,8 +199,18 @@
         setVal('v-source', fmt(sv), '');
       }
 
-      setVal('v-gh-portable', gp === null ? '读取失败' : fmt(gp), gp === null ? 'err' : '');
-      setVal('v-gh-source', gs === null ? '读取失败' : fmt(gs), gs === null ? 'err' : '');
+      function ghCard(vId, sId, total, base) {
+        if (total === null) {
+          setVal(vId, '读取失败', 'err');
+          $(sId).textContent = 'GitHub 接口读取失败，请稍后点刷新';
+          return;
+        }
+        var added = Math.max(0, total - base);
+        setVal(vId, fmt(added), '');
+        $(sId).textContent = '自 ' + BASELINE.at + ' 起新增 · 累计 ' + total + ' 次（基线 ' + base + ' 为上线调试自测）';
+      }
+      ghCard('v-gh-portable', 's-gh-portable', gp, BASELINE.portable);
+      ghCard('v-gh-source', 's-gh-source', gs, BASELINE.source);
 
       var now = new Date();
       var pad = function (x) { return x < 10 ? '0' + x : '' + x; };
