@@ -65,16 +65,17 @@
     });
   }
 
-  // 复制邮箱
+  // 复制邮箱（按钮与 mailto 链接通用：拦截默认跳转，改为复制地址，避免系统没有邮件客户端时弹出「选择打开方式」）
   document.querySelectorAll('[data-copy]').forEach(function (btn) {
     var original = btn.textContent;
     var timer = null;
-    btn.addEventListener('click', function () {
+    btn.addEventListener('click', function (e) {
+      if (btn.tagName === 'A') e.preventDefault();
       var text = btn.getAttribute('data-copy') || '';
       function done(ok) {
-        btn.textContent = ok ? '已复制' : '复制失败，请手动选中';
+        btn.textContent = ok ? (btn.getAttribute('data-copy-done') || '已复制') : '复制失败，请手动选中';
         clearTimeout(timer);
-        timer = setTimeout(function () { btn.textContent = original; }, 1800);
+        timer = setTimeout(function () { btn.textContent = original; }, 2200);
       }
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(fallbackCopy(text)); });
