@@ -6,14 +6,27 @@
 linghuan-site/
 ├─ index.html                 介绍页
 ├─ download.html              下载页
+├─ stats.html                 私有统计页（noindex，不在导航中展示，仅作者自用）
 ├─ assets/
 │  ├─ style.css               全站样式
-│  ├─ main.js                 进场动画 / 锚点滚动 / 复制邮箱 / 年份
+│  ├─ main.js                 进场动画 / 锚点滚动 / 复制邮箱 / 年份 / 下载点击计数
 │  ├─ icon.ico                站点图标
-│  ├─ screenshot-scene.jpg    首屏使用场景截图（小窗悬浮在游戏画面上）
-│  └─ icon.ico                站点图标
+│  └─ screenshot-scene.jpg    首屏使用场景截图（小窗悬浮在游戏画面上）
 └─ .nojekyll                  关闭 Jekyll 处理
 ```
+
+## 下载统计（仅作者自己看）
+
+`stats.html` 是给作者自己看的统计页，**未出现在任何导航、页脚或公开页面中**，并带了 `<meta name="robots" content="noindex,nofollow">`。地址：`https://hezaixuan.github.io/linghuan-overlay/stats.html`
+
+页面上有两组数字，每次打开或点「刷新数据」实时读取：
+
+| 指标 | 来源 | 说明 |
+|---|---|---|
+| 便携版 / 源码版 · 点击次数、点击总数 | 免费计数器 [abacus](https://abacus.jasoncameron.dev)（`hezaixuan-linghuan/portable`、`hezaixuan-linghuan/source`） | `assets/main.js` 在访客点击下载按钮或「换条线路」时静默 `fetch` 计数一次，不展示、不收集任何个人信息 |
+| 便携版 / 源码版 · 实际下载量 | GitHub API `repos/hezaixuan/linghuan-overlay/releases/latest` 的 `assets[].download_count` | GitHub 官方统计的文件下载次数；走加速线路下载一般也会计入（线路缓存命中时不重复计） |
+
+新增 Release 时附件名保持 `LingHuan-Overlay-Portable.zip` / `LingHuan-Overlay-Source.zip`，统计页会自动读到最新版本的下载量。如果 abacus 服务不可用，只影响「点击次数」那两个卡片，GitHub 实际下载量不受影响。
 
 ## 部署到 GitHub Pages
 

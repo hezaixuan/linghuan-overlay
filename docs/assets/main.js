@@ -142,6 +142,23 @@
     });
   })();
 
+  // 下载点击静默计数：只上报不展示；作者在 stats.html 查看
+  (function () {
+    var COUNTER = 'https://abacus.jasoncameron.dev/hit/hezaixuan-linghuan/';
+    document.addEventListener('click', function (e) {
+      var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      if (!a) return;
+      var card = a.closest('.dl-card[data-dl]');
+      if (!card) return;
+      var isDownload = a.classList.contains('dl-main') || a.hasAttribute('data-mirror');
+      if (!isDownload) return;
+      var key = card.getAttribute('data-dl') === 'source' ? 'source' : 'portable';
+      try {
+        fetch(COUNTER + key + '?_=' + Date.now(), { mode: 'no-cors', cache: 'no-store', keepalive: true }).catch(function () {});
+      } catch (err) {}
+    });
+  })();
+
   function fallbackCopy(text) {
     try {
       var ta = document.createElement('textarea');

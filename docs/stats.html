@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<title>下载数据 · 灵幻</title>
+<link rel="icon" href="assets/icon.ico">
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  .stats-wrap { max-width: 860px; padding-top: 44px; padding-bottom: 64px; }
+  .stats-head { display: flex; flex-direction: column; gap: 8px; margin-bottom: 26px; }
+  .stats-head .brand-word { font-size: 18px; }
+  .stats-head h1 { margin: 6px 0 0; font-size: clamp(24px, 4vw, 32px); letter-spacing: 0.5px; }
+  .stats-head p { margin: 0; color: var(--muted); font-size: 13px; }
+
+  .stat-card {
+    background: linear-gradient(180deg, var(--surface), rgba(20, 23, 34, 0.6));
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 22px 24px;
+  }
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 14px;
+  }
+  .stat-card.big { grid-column: 1 / -1; padding: 28px 26px; border-color: rgba(91, 155, 255, 0.32); }
+  .stat-k { color: var(--muted); font-size: 13px; }
+  .stat-v {
+    margin-top: 6px;
+    font-family: var(--mono);
+    font-size: 40px;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.5px;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  .stat-card.big .stat-v { font-size: 58px; color: var(--accent-2); }
+  .stat-v.err { font-size: 16px; font-weight: 500; color: var(--muted-2); font-family: var(--font); }
+  .stat-v.wait { color: var(--muted-2); }
+  .stat-s { margin-top: 8px; color: var(--muted-2); font-size: 12px; line-height: 1.6; }
+
+  .stats-bar {
+    margin-top: 22px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .stats-bar button {
+    appearance: none;
+    border: 1px solid var(--line-strong);
+    background: rgba(91, 155, 255, 0.12);
+    color: var(--accent-2);
+    padding: 8px 18px;
+    border-radius: 999px;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.2s ease, border-color 0.2s ease;
+  }
+  .stats-bar button:hover { background: rgba(91, 155, 255, 0.2); border-color: rgba(91, 155, 255, 0.5); }
+  .stats-bar button:disabled { opacity: 0.55; cursor: default; }
+  .stats-bar span { color: var(--muted-2); font-size: 12px; }
+
+  .stats-note {
+    margin: 22px 0 0;
+    padding: 16px 18px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.02);
+    color: var(--muted);
+    font-size: 12.5px;
+    line-height: 1.85;
+  }
+  .stats-note b { color: var(--text); font-weight: 600; }
+  .stats-back { display: inline-block; margin-top: 24px; color: var(--muted); font-size: 13px; }
+  .stats-back:hover { color: var(--accent-2); }
+
+  @media (max-width: 560px) {
+    .stats-grid { grid-template-columns: 1fr; }
+    .stat-card.big .stat-v { font-size: 46px; }
+  }
+</style>
+</head>
+<body>
+<main class="wrap stats-wrap">
+  <header class="stats-head">
+    <span class="brand-word"><i>灵</i><i>幻</i></span>
+    <h1>下载数据</h1>
+    <p>仅供作者本人查看 · 此页未出现在任何导航或公开页面中</p>
+  </header>
+
+  <section class="stats-grid" aria-label="下载统计">
+    <div class="stat-card big">
+      <div class="stat-k">下载按钮点击总数</div>
+      <div class="stat-v wait" id="v-total">…</div>
+      <div class="stat-s">访客在下载页点击「下载便携版 / 下载源码版 / 换条线路」的累计次数（按点击计，不是人数）</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-k">便携版 · 点击次数</div>
+      <div class="stat-v wait" id="v-portable">…</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-k">源码版 · 点击次数</div>
+      <div class="stat-v wait" id="v-source">…</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-k">便携版 · 实际下载量</div>
+      <div class="stat-v wait" id="v-gh-portable">…</div>
+      <div class="stat-s">GitHub Release 计数 · 经加速线路下载一般也会计入</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-k">源码版 · 实际下载量</div>
+      <div class="stat-v wait" id="v-gh-source">…</div>
+      <div class="stat-s">GitHub Release 计数 · 经加速线路下载一般也会计入</div>
+    </div>
+  </section>
+
+  <div class="stats-bar">
+    <button type="button" id="refresh">刷新数据</button>
+    <span id="updated">正在读取…</span>
+  </div>
+
+  <p class="stats-note">
+    <b>怎么看这两个数：</b>「点击次数」是下载页按钮被点了多少下，可能有人点了没下完，或者同一人点了多次；「实际下载量」是 GitHub 自己统计的文件下载次数，更接近真实下载数，但加速线路若缓存了文件，缓存命中那部分不会重复计入 GitHub。<br>
+    <b>计数说明：</b>点击次数由第三方免费计数器（abacus）统计，实际下载量来自 GitHub 官方接口；两处都只统计次数，不涉及访客身份或任何个人信息。
+  </p>
+
+  <a class="stats-back" href="index.html">← 返回网站首页</a>
+</main>
+
+<script>
+(function () {
+  'use strict';
+  var COUNTER = 'https://abacus.jasoncameron.dev/get/hezaixuan-linghuan/';
+  var RELEASE_API = 'https://api.github.com/repos/hezaixuan/linghuan-overlay/releases/latest';
+
+  function $(id) { return document.getElementById(id); }
+  function fmt(n) { return typeof n === 'number' && isFinite(n) ? String(n) : '—'; }
+  function setVal(id, text, cls) {
+    var el = $(id);
+    el.textContent = text;
+    el.className = 'stat-v' + (cls ? ' ' + cls : '');
+  }
+
+  function getClick(key) {
+    return fetch(COUNTER + key + '?_=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j && typeof j.value === 'number') return j.value;
+        // 计数器尚无记录时会返回 {"error":"Key not found"}，视为 0
+        if (j && j.error) return 0;
+        throw new Error('bad json');
+      });
+  }
+
+  function getGithubDownload(name) {
+    return fetch(RELEASE_API + '?_=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+      .then(function (j) {
+        var assets = (j && j.assets) || [];
+        for (var i = 0; i < assets.length; i++) {
+          if (assets[i].name === name && typeof assets[i].download_count === 'number') return assets[i].download_count;
+        }
+        throw new Error('asset not found');
+      });
+  }
+
+  function load() {
+    var btn = $('refresh');
+    btn.disabled = true;
+    setVal('v-total', '…', 'wait');
+    setVal('v-portable', '…', 'wait');
+    setVal('v-source', '…', 'wait');
+    setVal('v-gh-portable', '…', 'wait');
+    setVal('v-gh-source', '…', 'wait');
+
+    var clickPortable = getClick('portable').catch(function () { return null; });
+    var clickSource = getClick('source').catch(function () { return null; });
+    var ghPortable = getGithubDownload('LingHuan-Overlay-Portable.zip').catch(function () { return null; });
+    var ghSource = getGithubDownload('LingHuan-Overlay-Source.zip').catch(function () { return null; });
+
+    Promise.all([clickPortable, clickSource, ghPortable, ghSource]).then(function (res) {
+      var p = res[0], s = res[1], gp = res[2], gs = res[3];
+
+      if (p === null && s === null) {
+        setVal('v-total', '点击计数器暂时连不上', 'err');
+        setVal('v-portable', '暂时无法读取', 'err');
+        setVal('v-source', '暂时无法读取', 'err');
+      } else {
+        var pv = p === null ? 0 : p, sv = s === null ? 0 : s;
+        setVal('v-total', fmt(pv + sv), '');
+        setVal('v-portable', fmt(pv), '');
+        setVal('v-source', fmt(sv), '');
+      }
+
+      setVal('v-gh-portable', gp === null ? '读取失败' : fmt(gp), gp === null ? 'err' : '');
+      setVal('v-gh-source', gs === null ? '读取失败' : fmt(gs), gs === null ? 'err' : '');
+
+      var now = new Date();
+      var pad = function (x) { return x < 10 ? '0' + x : '' + x; };
+      $('updated').textContent = '更新于 ' + pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds()) +
+        (gp === null || gs === null ? ' · GitHub 接口读取失败，请稍后再点刷新' : '');
+      btn.disabled = false;
+    });
+  }
+
+  $('refresh').addEventListener('click', load);
+  load();
+})();
+</script>
+</body>
+</html>
