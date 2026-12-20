@@ -1,7 +1,7 @@
 {
   "name": "ddnet-douyin-overlay",
-  "version": "1.0.0",
-  "description": "灵幻 · 抖音悬浮小窗：随时随地，想刷就刷的 Windows 桌面小工具，全局热键呼出、焦点智能跟随、可自定义快捷键",
+  "version": "1.0.1",
+  "description": "灵幻 · 抖音悬浮小窗：随时随地，想刷就刷。任何界面瞬间呼出收回，收起后几乎零延迟回到游戏或原界面",
   "main": "main.js",
   "author": {
     "name": "灵幻",

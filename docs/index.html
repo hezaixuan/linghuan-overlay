@@ -105,8 +105,8 @@
 
         <article class="card reveal">
           <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="10" y1="15" x2="10" y2="9"/><line x1="14" y1="15" x2="14" y2="9"/></svg></div>
-          <h3>收起即暂停，不偷跑</h3>
-          <p>小窗一收起，视频自动暂停并静音，不会在后台继续放声音、占带宽；下次呼出时接着刚才的位置继续看，不用重新找。</p>
+          <h3>收起即暂停，后台零占用</h3>
+          <p>小窗一收起，视频自动暂停并静音，还会拦住隐藏期间自动切集、页面重载带来的新播放——不会在后台偷跑视频、占 CPU 或显卡；下次呼出时接着刚才的位置继续看，不用重新找。</p>
         </article>
 
         <article class="card reveal">
@@ -212,6 +212,10 @@
         <details>
           <summary>在游戏里能看到小窗，但鼠标移不过去？</summary>
           <div class="a"><p>这是游戏的鼠标锁定机制：游戏窗口持有焦点时会锁定鼠标。本工具默认开启「鼠标跟随窗口」——呼出小窗的瞬间焦点就交给小窗，游戏自动释放鼠标，可以直接刷；收起时焦点精确还给游戏，游戏重新锁定。如果关掉了跟随，按一下 <span class="kbd-inline">Ctrl+A</span> 手动切换焦点即可。</p></div>
+        </details>
+        <details>
+          <summary>收起小窗后还会占资源、拖慢游戏吗？</summary>
+          <div class="a"><p><b>几乎不会。</b>收起后视频与音频全部暂停，并在后台持续拦截自动续播（切集、重载也不会重新播放）；小窗的渲染、显卡、音频子进程还被降到低优先级，不和游戏抢 CPU。在作者这台 Windows 11 笔记本上实测，收起后小窗渲染进程 CPU 占用接近 <b>0%</b>，过 25 秒再测仍是 0。只有小窗显示、视频正在播放时才会占用一部分 CPU 和显卡，所以玩的时候保持收起就好。</p></div>
         </details>
         <details>
           <summary>全屏游戏里看不到小窗怎么办？</summary>

@@ -125,8 +125,8 @@
   </div>
 
   <p class="stats-note">
-    <b>为什么实际下载量要从基线起算：</b>GitHub 的下载计数从 Release 发布那一刻开始，会把调试网站、测试下载、页面自动探测线路等所有请求都算进去（而且「请求过一次」就算一次，不管有没有下完）。12-20 17:05 之前的 54 / 32 次基本都是我自己测试产生的，所以实际下载量卡片显示的是<b>基线（12-20 17:05）之后的新增次数</b>，卡片下方同时写着累计数。<br>
-    <b>怎么看这两个数：</b>「点击次数」是下载页按钮被点了多少下，可能有人点了没下完，或者同一人点了多次；「新增下载量」是基线之后 GitHub 统计到的文件下载次数，更接近真实下载数，但加速线路若缓存了文件，缓存命中那部分不会重复计入 GitHub（也就是可能比真实少）。两者都只统计次数，不涉及访客身份或任何个人信息。
+    <b>关于基线：</b>只有旧版 <b>v1.0.0</b> 的「实际下载量」需要从基线起算——GitHub 的下载计数从 Release 发布那一刻就开始累计，把上线前调试网站、测试下载、页面自动探测线路的请求全算了进去，所以 12-20 17:05 之前的 54 / 32 次基本都是我自己测试产生的，v1.0.0 卡片显示的是基线（12-20 17:05）之后的新增次数。从 <b>v1.0.1</b> 起附件是全新上传的，计数从 0 开始，直接显示原始次数（含上线时的线路探测）。<br>
+    <b>怎么看这两个数：</b>「点击次数」是下载页按钮被点了多少下，可能有人点了没下完，或者同一人点了多次；「实际下载量」是 GitHub 统计的文件下载次数，更接近真实下载数，但加速线路若缓存了文件，缓存命中那部分不会重复计入 GitHub（也就是可能比真实少）。两者都只统计次数，不涉及访客身份或任何个人信息。
   </p>
 
   <a class="stats-back" href="index.html">← 返回网站首页</a>
@@ -137,8 +137,8 @@
   'use strict';
   var COUNTER = 'https://abacus.jasoncameron.dev/get/hezaixuan-linghuan/';
   var RELEASE_API = 'https://api.github.com/repos/hezaixuan/linghuan-overlay/releases/latest';
-  // 基线：Release 发布后调试、测试、线路探测产生的下载计数（2026-12-20 17:05 实测值）
-  var BASELINE = { portable: 54, source: 32, at: '2026-12-20 17:05' };
+  // 历史基线：仅旧版 v1.0.0 需要扣除上线调试自测产生的计数（2026-12-20 17:05 实测值）；新版本附件重新上传，计数从 0 开始
+  var BASELINES = { 'v1.0.0': { portable: 54, source: 32, at: '2026-12-20 17:05' } };
 
   function $(id) { return document.getElementById(id); }
   function fmt(n) { return typeof n === 'number' && isFinite(n) ? String(n) : '—'; }
@@ -159,15 +159,19 @@
       });
   }
 
-  function getGithubDownload(name) {
+  function getGithubStats() {
     return fetch(RELEASE_API + '?_=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
       .then(function (j) {
         var assets = (j && j.assets) || [];
+        var out = { tag: j && j.tag_name ? j.tag_name : '', portable: null, source: null };
         for (var i = 0; i < assets.length; i++) {
-          if (assets[i].name === name && typeof assets[i].download_count === 'number') return assets[i].download_count;
+          var a = assets[i];
+          if (typeof a.download_count !== 'number') continue;
+          if (a.name === 'LingHuan-Overlay-Portable.zip') out.portable = a.download_count;
+          if (a.name === 'LingHuan-Overlay-Source.zip') out.source = a.download_count;
         }
-        throw new Error('asset not found');
+        return out;
       });
   }
 
@@ -182,11 +186,13 @@
 
     var clickPortable = getClick('portable').catch(function () { return null; });
     var clickSource = getClick('source').catch(function () { return null; });
-    var ghPortable = getGithubDownload('LingHuan-Overlay-Portable.zip').catch(function () { return null; });
-    var ghSource = getGithubDownload('LingHuan-Overlay-Source.zip').catch(function () { return null; });
+    var gh = getGithubStats().catch(function () { return null; });
 
-    Promise.all([clickPortable, clickSource, ghPortable, ghSource]).then(function (res) {
-      var p = res[0], s = res[1], gp = res[2], gs = res[3];
+    Promise.all([clickPortable, clickSource, gh]).then(function (res) {
+      var p = res[0], s = res[1];
+      var gp = res[2] ? res[2].portable : null;
+      var gs = res[2] ? res[2].source : null;
+      var tag = res[2] ? res[2].tag : '';
 
       if (p === null && s === null) {
         setVal('v-total', '点击计数器暂时连不上', 'err');
@@ -199,23 +205,30 @@
         setVal('v-source', fmt(sv), '');
       }
 
-      function ghCard(vId, sId, total, base) {
+      var base = BASELINES[tag] || null;
+      function ghCard(vId, sId, total, baseCount) {
         if (total === null) {
           setVal(vId, '读取失败', 'err');
           $(sId).textContent = 'GitHub 接口读取失败，请稍后点刷新';
           return;
         }
-        var added = Math.max(0, total - base);
-        setVal(vId, fmt(added), '');
-        $(sId).textContent = '自 ' + BASELINE.at + ' 起新增 · 累计 ' + total + ' 次（基线 ' + base + ' 为上线调试自测）';
+        if (baseCount) {
+          var added = Math.max(0, total - baseCount);
+          setVal(vId, fmt(added), '');
+          $(sId).textContent = '自 ' + base.at + ' 起新增 · 累计 ' + total + ' 次（基线 ' + baseCount + ' 为上线调试自测）';
+        } else {
+          setVal(vId, fmt(total), '');
+          $(sId).textContent = '当前版本 ' + (tag || '—') + ' 起 GitHub 统计的下载次数（含上线初期的线路探测）';
+        }
       }
-      ghCard('v-gh-portable', 's-gh-portable', gp, BASELINE.portable);
-      ghCard('v-gh-source', 's-gh-source', gs, BASELINE.source);
+      ghCard('v-gh-portable', 's-gh-portable', gp, base ? base.portable : 0);
+      ghCard('v-gh-source', 's-gh-source', gs, base ? base.source : 0);
 
       var now = new Date();
       var pad = function (x) { return x < 10 ? '0' + x : '' + x; };
       $('updated').textContent = '更新于 ' + pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds()) +
-        (gp === null || gs === null ? ' · GitHub 接口读取失败，请稍后再点刷新' : '');
+        (gp === null || gs === null ? ' · GitHub 接口读取失败，请稍后再点刷新' : '') +
+        (tag ? ' · 当前版本 ' + tag : '');
       btn.disabled = false;
     });
   }

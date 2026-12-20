@@ -26,7 +26,7 @@ linghuan-site/
 | 便携版 / 源码版 · 点击次数、点击总数 | 免费计数器 [abacus](https://abacus.jasoncameron.dev)（`hezaixuan-linghuan/portable`、`hezaixuan-linghuan/source`） | `assets/main.js` 在访客点击下载按钮或「换条线路」时静默 `fetch` 计数一次，不展示、不收集任何个人信息 |
 | 便携版 / 源码版 · 实际下载量 | GitHub API `repos/hezaixuan/linghuan-overlay/releases/latest` 的 `assets[].download_count` | GitHub 官方统计的文件下载次数；走加速线路下载一般也会计入（线路缓存命中时不重复计） |
 
-新增 Release 时附件名保持 `LingHuan-Overlay-Portable.zip` / `LingHuan-Overlay-Source.zip`，统计页会自动读到最新版本的下载量。如果 abacus 服务不可用，只影响「点击次数」那两个卡片，GitHub 实际下载量不受影响。
+旧版 `v1.0.0` 的附件计数把上线前的自测、线路探测都算了进去，脚本里保留了它的基线（54 / 32，2026-12-20 17:05）；从 `v1.0.1` 起附件重新上传、计数从 0 开始，页面直接显示原始数字。发新版本时只要附件名仍是 `LingHuan-Overlay-Portable.zip` / `LingHuan-Overlay-Source.zip`，统计页会自动读到最新 Release，无需改脚本（若新版本上线时线路探测太多，可在 `BASELINES` 里给对应 tag 加一条基线）。如果 abacus 服务不可用，只影响「点击次数」那两个卡片，GitHub 实际下载量不受影响。
 
 ## 部署到 GitHub Pages
 
@@ -38,18 +38,22 @@ linghuan-site/
 
 ## 下载链接与 Release 资源名
 
-`download.html` 里两个按钮指向 GitHub Releases 的固定英文资源名（`latest` 永远指向最新 Release）：
+`download.html` 里两个按钮指向**当前版本 tag 的固定英文资源名**（`releases/download/v1.0.1/...`），并列出 5 条加速线路：
 
 | 页面按钮 | Release 附件名（必须一致） | 对应本地文件 |
 |---|---|---|
 | 下载便携版 | `LingHuan-Overlay-Portable.zip` | `灵幻抖音悬浮窗-便携版.zip`（约 157 MB） |
-| 下载源码版 | `LingHuan-Overlay-Source.zip` | `灵幻抖音悬浮窗-源码版.zip`（约 45 KB） |
+| 下载源码版 | `LingHuan-Overlay-Source.zip` | `灵幻抖音悬浮窗-源码版.zip`（约 46 KB） |
 
-便携版 157 MB 超过 GitHub 仓库单文件 100 MB 限制，**只能作为 Release 附件上传**，不能直接提交进仓库。发布新版本时沿用这两个附件名，`latest` 链接会自动指向新版本。
+便携版超过 GitHub 仓库单文件 100 MB 限制，**只能作为 Release 附件上传**，不能直接提交进仓库。
+
+> **为什么用固定 tag 而不是 `releases/latest/download/...`**：加速线路按完整 URL 缓存文件（实测带 `?v=` 查询串也会命中旧缓存），用 `latest` 时新版发布后线路可能还会继续发旧文件。每次发版把页面上的 tag（版本胶囊和 12 个链接里的 `v1.0.1`）换成新 tag 即可，同时让线路缓存自然失效。
+>
+> **发版步骤**：① 改 `package.json` 版本号、README 更新记录 ② 重打便携版/源码版 zip ③ 建新 Release（tag `vX.Y.Z`，附件名不变）并上传两个 zip ④ 改 `download.html` 的版本胶囊 + 所有 `vX.Y.Z` 链接 ⑤ 同步到仓库 `docs/`（含 `stats.html`、`README.md`）并推送。
 
 ## 国内下载加速
 
-每张下载卡片下都有「加速线路」链接，通过 `ghfast.top` / `gh-proxy.com` 两个公益加速网关转发 GitHub Releases 链接，浏览器直接下载。如果某个线路失效，可替换成其它网关，或换成国内网盘直链。
+每张下载卡片下都有「加速线路」链接，通过公益加速网关转发 GitHub Releases 链接，浏览器直接下载。当前优先级：`github.cnxiaobai.com`（线路一）→ `jiashu.1win.eu.org` → `proxy.baguoyuyan.com` → `github.ednovas.xyz` → `cdn.gh-proxy.com`；页面加载时并行探测，主按钮自动切到优先级最高且可用的一条。如果某条线路失效，替换成其它网关即可。
 
 ## 本地预览
 

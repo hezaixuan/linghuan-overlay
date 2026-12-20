@@ -1,6 +1,7 @@
 const { app, BrowserWindow, globalShortcut, Tray, Menu, WebContentsView, nativeImage, ipcMain, screen, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const { spawn } = require('child_process');
 
 const DOUYIN_URL = 'https://www.douyin.com/';
@@ -51,6 +52,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => showOverlay());
+  app.on('child-process-gone', (e, details) => log('child gone: ' + (details && details.type) + ' reason=' + (details && details.reason) + ' exit=' + (details && details.exitCode)));
   app.whenReady().then(boot).catch((e) => log('boot failed: ' + e.message));
 }
 
@@ -92,7 +94,7 @@ function boot() {
     callback(['clipboard-read', 'clipboard-write'].includes(permission));
   });
 
-  view = new WebContentsView({ webPreferences: { nodeIntegration: false, contextIsolation: true, partition: 'persist:douyin' } });
+  view = new WebContentsView({ webPreferences: { nodeIntegration: false, contextIsolation: true, backgroundThrottling: true, partition: 'persist:douyin' } });
   view.setBackgroundColor('#000000');
   win.contentView.addChildView(view);
 
@@ -100,7 +102,11 @@ function boot() {
     if (/^https?:\/\//.test(url)) view.webContents.loadURL(url);
     return { action: 'deny' };
   });
-  view.webContents.on('did-finish-load', () => log('douyin loaded: ' + view.webContents.getURL()));
+  // 页面每次（重新）加载完，如果此时小窗是收起的，立刻重新装上“隐藏期间禁止播放”的守卫
+  view.webContents.on('did-finish-load', () => {
+    log('douyin loaded: ' + view.webContents.getURL());
+    if (win && !win.isDestroyed() && !win.isVisible()) runInView(PAUSE_JS);
+  });
   view.webContents.on('did-fail-load', (e, code, desc) => log('douyin load failed: ' + code + ' ' + desc));
   view.webContents.on('enter-html-full-screen', () => log('html fullscreen entered'));
 
@@ -121,6 +127,38 @@ function boot() {
   helperCmd('PING'); // 预热：先让辅助进程完成一次性加载，后续捕获/归还都是毫秒级
   showOverlay();
   log('boot done');
+  // 性能保护：子进程降到低于正常优先级，并记录一次 GPU 加速状态方便排查卡顿
+  lowerChildPriority();
+  priorityTimer = setInterval(() => { lowerChildPriority(); enforceHiddenQuiet(); }, 4000);
+  setTimeout(logGpuStatus, 3000);
+}
+
+// 收起期间兜底：页面若自行恢复播放（切下一个视频/刷新/重载），每 4 秒再压一次
+function enforceHiddenQuiet() {
+  try {
+    if (!win || win.isDestroyed() || !view || view.webContents.isDestroyed()) return;
+    if (!win.isVisible()) runInView(PAUSE_JS);
+  } catch (e) {}
+}
+
+// ---- 性能：把悬浮窗自己的子进程（渲染/GPU/音频）降到“低于正常”优先级，让游戏优先拿到 CPU ----
+let priorityTimer = null;
+function lowerChildPriority() {
+  try {
+    const P = os.constants.priority.PRIORITY_BELOW_NORMAL;
+    for (const m of app.getAppMetrics()) {
+      if (!m.pid || m.pid === process.pid) continue;
+      try { os.setPriority(m.pid, P); } catch (e) {}
+    }
+  } catch (e) {}
+}
+
+function logGpuStatus() {
+  try {
+    const f = app.getGPUFeatureStatus();
+    const keys = ['gpu_compositing', 'video_decode', '2d_canvas', 'rasterization', 'webgl'];
+    log('gpu status: ' + keys.map((k) => k + '=' + f[k]).join(', '));
+  } catch (e) { log('gpu status err: ' + e.message); }
 }
 
 function sessionForDouyin() {
@@ -294,8 +332,42 @@ function openSettings() {
   log('settings opened');
 }
 
-const PAUSE_JS = "(function(){var v=document.querySelectorAll('video');for(var i=0;i<v.length;i++){try{v[i].dataset.overlayPaused=v[i].paused?'0':'1';v[i].pause();}catch(e){}}})()";
-const RESUME_JS = "(function(){var v=document.querySelectorAll('video');for(var i=0;i<v.length;i++){try{if(v[i].dataset.overlayPaused==='1'){v[i].dataset.overlayPaused='0';var p=v[i].play();if(p&&p.catch)p.catch(function(){});}}catch(e){}}})()";
+const PAUSE_JS = `(function(){
+  window.__lhHidden = true;
+  var vids = document.querySelectorAll('video, audio');
+  for (var i = 0; i < vids.length; i++) {
+    try {
+      var v = vids[i];
+      if (!v.paused) v.dataset.overlayPaused = '1';
+      v.pause();
+    } catch (e) {}
+  }
+  if (!window.__lhGuard) {
+    window.__lhGuard = true;
+    document.addEventListener('play', function (e) {
+      if (window.__lhHidden) {
+        try {
+          var t = e.target;
+          if (t) { if (t.tagName === 'VIDEO' || t.tagName === 'AUDIO') { t.dataset.overlayPaused = '1'; t.pause(); } }
+        } catch (err) {}
+      }
+    }, true);
+  }
+})()`;
+const RESUME_JS = `(function(){
+  window.__lhHidden = false;
+  var vids = document.querySelectorAll('video, audio');
+  for (var i = 0; i < vids.length; i++) {
+    try {
+      var v = vids[i];
+      if (v.dataset.overlayPaused === '1') {
+        delete v.dataset.overlayPaused;
+        var p = v.play();
+        if (p && p.catch) p.catch(function () {});
+      }
+    } catch (e) {}
+  }
+})()`;
 
 function runInView(code) {
   if (view && !view.webContents.isDestroyed()) {
