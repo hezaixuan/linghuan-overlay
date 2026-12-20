@@ -3,6 +3,17 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { spawn } = require('child_process');
+// 音频输出改为浏览器主进程内处理：本机独立音频服务进程会反复崩溃（exit_code=5）导致
+// 声音断续、视频卡在缓冲、游戏跟着掉帧；保留 Electron 自带的 disable-features 项再追加
+try {
+  const df = app.commandLine.getSwitchValue('disable-features');
+  app.commandLine.appendSwitch('disable-features', df ? df + ',AudioServiceOutOfProcess' : 'AudioServiceOutOfProcess');
+} catch (e) {}
+
+// 桥接层（helper 的 stdin 管道、子进程 IPC）偶尔会在对端退出后抛 EPIPE，这里兜住避免弹错误框
+process.on('uncaughtException', (err) => {
+  try { log('uncaught: ' + ((err && err.stack) || err)); } catch (e) {}
+});
 
 const DOUYIN_URL = 'https://www.douyin.com/';
 const BAR_H = 36;
@@ -52,7 +63,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => showOverlay());
-  app.on('child-process-gone', (e, details) => log('child gone: ' + (details && details.type) + ' reason=' + (details && details.reason) + ' exit=' + (details && details.exitCode)));
+  app.on('child-process-gone', (e, details) => log('child gone: ' + JSON.stringify(details)));
   app.whenReady().then(boot).catch((e) => log('boot failed: ' + e.message));
 }
 
@@ -188,6 +199,9 @@ function ensureHelper() {
       '-File', path.join(__dirname, 'winhelper-daemon.ps1'),
     ], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
     helperProc.stdout.setEncoding('utf8');
+    // 辅助进程若被外部结束（任务管理器/杀毒），写 stdin 会抛 EPIPE，不能让主进程弹错误框或崩溃
+    helperProc.stdin.on('error', () => { log('helper stdin error (ignored)'); });
+    helperProc.stdin.on('close', () => { helperProc = null; });
     helperProc.stdout.on('data', (chunk) => {
       helperBuf += chunk;
       let i;

@@ -38,16 +38,16 @@ linghuan-site/
 
 ## 下载链接与 Release 资源名
 
-`download.html` 里两个按钮指向**当前版本 tag 的固定英文资源名**（`releases/download/v1.0.1/...`），并列出 5 条加速线路：
+`download.html` 里两个按钮指向**当前版本 tag 的固定英文资源名**（`releases/download/v1.0.2/...`），并列出 5 条加速线路：
 
 | 页面按钮 | Release 附件名（必须一致） | 对应本地文件 |
 |---|---|---|
-| 下载便携版 | `LingHuan-Overlay-Portable.zip` | `灵幻抖音悬浮窗-便携版.zip`（约 157 MB） |
-| 下载源码版 | `LingHuan-Overlay-Source.zip` | `灵幻抖音悬浮窗-源码版.zip`（约 46 KB） |
+| 下载便携版 | `LingHuan-Overlay-Portable.zip` | `灵幻抖音悬浮窗-便携版.zip`（约 164 MB） |
+| 下载源码版 | `LingHuan-Overlay-Source.zip` | `灵幻抖音悬浮窗-源码版.zip`（约 48 KB） |
 
 便携版超过 GitHub 仓库单文件 100 MB 限制，**只能作为 Release 附件上传**，不能直接提交进仓库。
 
-> **为什么用固定 tag 而不是 `releases/latest/download/...`**：加速线路按完整 URL 缓存文件（实测带 `?v=` 查询串也会命中旧缓存），用 `latest` 时新版发布后线路可能还会继续发旧文件。每次发版把页面上的 tag（版本胶囊和 12 个链接里的 `v1.0.1`）换成新 tag 即可，同时让线路缓存自然失效。
+> **为什么用固定 tag 而不是 `releases/latest/download/...`**：加速线路按完整 URL 缓存文件（实测带 `?v=` 查询串也会命中旧缓存），用 `latest` 时新版发布后线路可能还会继续发旧文件。每次发版把页面上的 tag（版本胶囊和 12 个链接里的 `v1.0.2`）换成新 tag 即可，同时让线路缓存自然失效。
 >
 > **发版步骤**：① 改 `package.json` 版本号、README 更新记录 ② 重打便携版/源码版 zip ③ 建新 Release（tag `vX.Y.Z`，附件名不变）并上传两个 zip ④ 改 `download.html` 的版本胶囊 + 所有 `vX.Y.Z` 链接 ⑤ 同步到仓库 `docs/`（含 `stats.html`、`README.md`）并推送。
 
