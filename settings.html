@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>悬浮窗设置</title>
+<style>
+  body { margin: 0; padding: 18px 20px; font-family: "Microsoft YaHei", sans-serif; font-size: 13px; color: #222; background: #f6f7f9; }
+  h1 { margin: 0 0 6px; font-size: 15px; font-weight: 500; }
+  p { margin: 0 0 16px; font-size: 12px; color: #666; line-height: 1.6; }
+  .row { display: flex; align-items: center; margin-bottom: 12px; }
+  .row label { width: 130px; flex: none; }
+  .key { flex: 1; padding: 8px 10px; border: 1px solid #ccc; border-radius: 5px; background: #fff; cursor: pointer; color: #222; user-select: none; }
+  .key.capturing { border-color: #e05353; color: #c33; background: #fff7f7; }
+  .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+  button { padding: 7px 16px; border: 1px solid #c9ccd2; border-radius: 5px; background: #fff; font-size: 13px; cursor: pointer; }
+  button.primary { background: #2f6fd0; border-color: #2f6fd0; color: #fff; }
+  #msg { margin-top: 12px; min-height: 18px; font-size: 12px; color: #b33; }
+  .switchrow { display: flex; align-items: flex-start; gap: 8px; margin: 4px 0 14px; padding: 10px 12px; background: #eef3fb; border-radius: 6px; }
+  .switchrow input { margin: 2px 0 0; width: 15px; height: 15px; flex: none; cursor: pointer; }
+  .switchrow .txt b { font-weight: 600; color: #2f6fd0; }
+  .switchrow .txt span { display: block; color: #666; font-size: 11px; line-height: 1.5; margin-top: 3px; }
+  .foot { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; padding-top: 12px; border-top: 1px solid #e3e5ea; }
+  .brand { display: inline-flex; align-items: center; gap: 7px; }
+  .brand .word { font-size: 13px; font-weight: 600; letter-spacing: 2px; color: #2f6fd0; }
+  .brand .word i { font-style: normal; display: inline-block; animation: lightup 3.2s ease-in-out infinite; }
+  .brand .word i:nth-child(2) { animation-delay: 0.2s; }
+  @keyframes lightup { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+  .foot .meta { font-size: 11px; color: #9a9daa; text-align: right; line-height: 1.5; user-select: text; }
+  .foot .meta b { font-weight: 400; color: #8a8d99; }
+</style>
+</head>
+<body>
+<h1>悬浮窗快捷键设置</h1>
+<p>点击右侧输入框后按下组合键，至少包含一个 Ctrl / Alt / Shift / Win 修饰键。<br>留空表示禁用该功能；按 Esc 取消当前录入。<br>「切换鼠标焦点」= 按一下焦点到小窗可刷抖音，再按一下回到游戏 / 原界面，一个键来回切。</p>
+<label class="switchrow">
+  <input type="checkbox" id="followFocus">
+  <span class="txt"><b>鼠标跟随窗口打开 / 关闭（推荐开启）</b><span>开启：呼出小窗即可直接刷抖音，收起小窗焦点自动回到游戏 / 原来的界面。<br>关闭：呼出小窗不抢焦点，需按「切换鼠标焦点」键手动切换才能操作小窗。</span></span>
+</label>
+<div class="row"><label>显示 / 隐藏小窗</label><div class="key" data-name="toggle"></div></div>
+<div class="row"><label>静音开关</label><div class="key" data-name="mute"></div></div>
+<div class="row"><label>切换鼠标焦点（游戏 ⇄ 小窗）</label><div class="key" data-name="mouse"></div></div>
+<div class="buttons">
+  <button id="reset">恢复默认</button>
+  <button id="cancel">取消</button>
+  <button id="save" class="primary">保存</button>
+</div>
+<div id="msg"></div>
+<div class="foot">
+  <span class="brand" title="作者：灵幻">
+    <span class="word"><i>灵</i><i>幻</i></span>
+  </span>
+  <span class="meta"><b>反馈邮箱</b> linghuanxinlong@foxmail.com</span>
+</div>
+<script>
+  const fields = Array.from(document.querySelectorAll('.key'));
+  const msg = document.getElementById('msg');
+  const followEl = document.getElementById('followFocus');
+  let values = { toggle: 'Ctrl+Alt+D', mute: 'Ctrl+Alt+M', mouse: 'Ctrl+A' };
+  let followFocus = true;
+  let capturing = null;
+
+  function render() { fields.forEach(f => { f.textContent = values[f.dataset.name] || '（禁用）'; }); }
+  function setMsg(text, ok) { msg.textContent = text; msg.style.color = ok ? '#2a8a4a' : '#b33'; }
+
+  fields.forEach(f => f.addEventListener('click', () => {
+    if (capturing) capturing.classList.remove('capturing');
+    capturing = f;
+    f.classList.add('capturing');
+    f.dataset.prev = values[f.dataset.name];
+    f.textContent = '请按下组合键…';
+    setMsg('', false);
+  }));
+
+  window.addEventListener('keydown', (e) => {
+    if (!capturing) return;
+    e.preventDefault();
+    if (e.key === 'Escape') {
+      values[capturing.dataset.name] = capturing.dataset.prev;
+      capturing.classList.remove('capturing');
+      capturing = null;
+      render();
+      return;
+    }
+    if (e.repeat) return;
+    const mods = [];
+    if (e.ctrlKey) mods.push('Ctrl');
+    if (e.altKey) mods.push('Alt');
+    if (e.shiftKey) mods.push('Shift');
+    if (e.metaKey) mods.push('Super');
+    const code = e.code || '';
+    let key = '';
+    if (/^Key[A-Z]$/.test(code)) key = code.slice(3);
+    else if (/^Digit\d$/.test(code)) key = code.slice(5);
+    else if (/^Numpad\d$/.test(code)) key = 'num' + code.slice(6);
+    else if (/^F\d{1,2}$/.test(code)) key = code;
+    else {
+      const map = { Space: 'Space', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right',
+        Escape: 'Escape', Enter: 'Return', NumpadEnter: 'numadd', Backquote: '`', Minus: '-', Equal: '=',
+        BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Comma: ',', Period: '.',
+        Slash: '/', Backslash: '\\' };
+      key = map[code] || '';
+    }
+    if (!mods.length) { setMsg('需要至少一个修饰键：Ctrl / Alt / Shift / Win', false); return; }
+    if (!key) { setMsg('这个按键暂不支持，请换一个（字母、数字、F1-F12、方向键、空格等）', false); return; }
+    values[capturing.dataset.name] = mods.concat(key).join('+');
+    capturing.classList.remove('capturing');
+    capturing = null;
+    setMsg('', false);
+    render();
+  });
+
+  document.getElementById('reset').onclick = () => {
+    values = { toggle: 'Ctrl+Alt+D', mute: 'Ctrl+Alt+M', mouse: 'Ctrl+A' };
+    followFocus = true; followEl.checked = true;
+    render(); setMsg('已恢复默认，点击保存生效', true);
+  };
+  document.getElementById('cancel').onclick = () => window.settingsApi.close();
+  document.getElementById('save').onclick = async () => {
+    const dup = new Set();
+    const names = Object.keys(values);
+    for (let i = 0; i < names.length; i++) {
+      for (let j = i + 1; j < names.length; j++) {
+        if (values[names[i]] && values[names[i]] === values[names[j]]) dup.add(names[i] + ' / ' + names[j]);
+      }
+    }
+    if (dup.size) { setMsg('这些快捷键重复了：' + Array.from(dup).join('、'), false); return; }
+    const res = await window.settingsApi.save({ hotkeys: values, followFocus: followEl.checked });
+    if (res.ok) { setMsg('已保存，立即生效', true); setTimeout(() => window.settingsApi.close(), 800); }
+    else { setMsg('注册失败（可能已被其它软件占用）：' + Object.keys(res.results).filter(k => !res.results[k]).join('、'), false); }
+  };
+
+  window.settingsApi.get().then((data) => {
+    values = { ...values, ...data.hotkeys };
+    followFocus = (typeof data.followFocus === 'boolean') ? data.followFocus : true;
+    followEl.checked = followFocus;
+    render();
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "name": "ddnet-douyin-overlay",
+  "version": "1.0.0",
+  "description": "灵幻 · 抖音悬浮小窗：随时随地，想刷就刷的 Windows 桌面小工具，全局热键呼出、焦点智能跟随、可自定义快捷键",
+  "main": "main.js",
+  "author": {
+    "name": "灵幻",
+    "url": "https://github.com/hezaixuan/linghuan-overlay"
+  },
+  "license": "MIT",
+  "keywords": ["overlay", "douyin", "electron", "悬浮窗", "小工具"],
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^45.8.2"
+  }
+}

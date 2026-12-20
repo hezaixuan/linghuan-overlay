@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>灵幻 · 抖音悬浮小窗 — 随时随地，想刷就刷</title>
+<meta name="description" content="灵幻抖音悬浮小窗：随时随地，想刷就刷。按一下快捷键呼出小窗刷抖音，再按一下收起，鼠标焦点毫秒级还给游戏。不注入、不改游戏，完全不影响操作反应。Windows 10/11，免费开源。">
+<meta name="theme-color" content="#0a0b0f">
+<meta property="og:title" content="灵幻 · 抖音悬浮小窗">
+<meta property="og:description" content="随时随地，想刷就刷。游戏照打，一按呼出、一按收起，焦点秒回游戏，不打断操作。">
+<meta property="og:type" content="website">
+<link rel="icon" href="assets/icon.ico">
+<script>document.documentElement.classList.add('js');</script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<!-- ================= 顶部导航 ================= -->
+<header class="site-header">
+  <div class="wrap">
+    <a class="logo" href="index.html" aria-label="灵幻 首页">
+      <span class="brand-word"><i>灵</i><i>幻</i></span>
+      <span class="sub">抖音悬浮小窗</span>
+    </a>
+    <nav class="nav" aria-label="主导航">
+      <a class="hide-sm" href="#features">特性</a>
+      <a class="hide-sm" href="#hotkeys">快捷键</a>
+      <a class="hide-sm" href="#faq">常见问题</a>
+      <a href="https://github.com/hezaixuan/linghuan-overlay" target="_blank" rel="noopener">GitHub</a>
+      <a class="nav-dl" href="download.html">下载</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+  <!-- ================= Hero ================= -->
+  <section class="hero">
+    <div class="wrap">
+      <div class="hero-copy">
+        <span class="eyebrow"><span class="dot"></span>随时随地，想刷就刷</span>
+        <h1>游戏照打，<br><span class="grad">抖音随手刷。</span></h1>
+        <p class="lead">灵幻抖音悬浮小窗，是一个<b>不打扰游戏</b>的小窗工具：按一下快捷键呼出小窗刷抖音，再按一下收起，鼠标焦点<b>毫秒级还给游戏</b>。不注入、不改游戏文件，完全不影响你的操作反应。</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="download.html">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            立即下载
+          </a>
+          <a class="btn btn-ghost" href="#features">看看特性</a>
+        </div>
+        <ul class="hero-meta">
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>解压即用，无需安装</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>Windows 10 / 11</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>MIT 开源 · 便携版不带个人数据</li>
+        </ul>
+      </div>
+
+      <!-- 真实窗口截图 -->
+      <div class="demo-stage">
+        <div class="demo-glow"></div>
+        <figure class="shot-frame">
+          <img src="assets/screenshot-douyin.png" width="882" height="1150" alt="灵幻抖音悬浮小窗的真实界面：顶部是抖音小窗标题栏，带切换焦点、静音、设置、收起按钮；下方是抖音视频播放界面" loading="eager" decoding="async">
+        </figure>
+        <div class="demo-chips">
+          <span class="float-chip">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M8 16h8"/></svg>
+            一按呼出 · 一按收起
+          </span>
+          <span class="float-chip">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            收起瞬间，焦点回到游戏
+          </span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 特性 ================= -->
+  <section class="section" id="features">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <span class="eyebrow"><span class="dot"></span>核心特性</span>
+        <h2>为“边玩边刷”抠出来的每一个细节</h2>
+        <p>不是把网页塞进一个框那么简单——怎么呼出得快、怎么收起得干净、怎么不抢键盘鼠标，都单独做了处理。</p>
+      </div>
+
+      <div class="features">
+        <article class="card reveal">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M8 16h8"/></svg></div>
+          <h3>一按就开，再按就关</h3>
+          <p>全局热键 <b>Ctrl+Alt+D</b>，在游戏里、桌面上还是别的软件前都能一键呼出小窗；再按一下立刻收起，屏幕马上还给游戏。不用切屏、不用最小化。</p>
+        </article>
+
+        <article class="card reveal">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></div>
+          <h3>毫秒级焦点交接</h3>
+          <p>呼出前记住你正在玩的窗口，收起那一刻用系统级调用把焦点<b>精确还回去</b>。鼠标立刻重新锁定、视角直接能动，不用再点一下，也不会跳错窗口。</p>
+        </article>
+
+        <article class="card reveal">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg></div>
+          <h3>真的不影响游戏操作</h3>
+          <p>不注入进程、不读写游戏内存、不改任何游戏文件，只做窗口显隐和系统焦点切换。只有鼠标移到小窗上才接管操作，<b>不刷的时候游戏手感一点不变</b>。</p>
+        </article>
+
+        <article class="card reveal">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="10" y1="15" x2="10" y2="9"/><line x1="14" y1="15" x2="14" y2="9"/></svg></div>
+          <h3>收起即暂停，不偷跑</h3>
+          <p>小窗一收起，视频自动暂停并静音，不会在后台继续放声音、占带宽；下次呼出时接着刚才的位置继续看，不用重新找。</p>
+        </article>
+
+        <article class="card reveal">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></div>
+          <h3>快捷键全套自定义</h3>
+          <p>呼出/收起、静音、切换鼠标焦点三组热键都能换成顺手的键；录键时自动暂停全局热键，冲突会提示并回滚，保存立即生效。</p>
+        </article>
+
+        <article class="card reveal">
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg></div>
+          <h3>原生抖音，登录只存本机</h3>
+          <p>打开的就是抖音网页版：滑动、点赞、评论、收藏、分享、扫码登录全都能用。登录状态只保存在你自己电脑上，<b>便携版压缩包里不带任何个人数据</b>。</p>
+        </article>
+      </div>
+
+      <div class="strip reveal">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4l7 17 2.5-7.5L21 11z"/></svg>
+        <div><b>通用工具，不绑定任何游戏。</b>任何窗口化 / 无边框全屏的游戏或软件都能用；想手动接管鼠标，按一下 <span class="kbd-inline">Ctrl+A</span> 在小窗和原界面之间来回切，一个键搞定。</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 三步上手 ================= -->
+  <section class="section section-tight">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <span class="eyebrow"><span class="dot"></span>三步上手</span>
+        <h2>下载、解压、按快捷键</h2>
+        <p>没有安装向导，没有注册，没有后台服务——解压完双击就能用。</p>
+      </div>
+      <div class="steps">
+        <div class="step reveal">
+          <div class="num">STEP 01</div>
+          <h3>下载并完整解压</h3>
+          <p>推荐便携版，内置运行环境。把压缩包完整解压到一个文件夹，不要只把启动脚本单独拷出来。</p>
+        </div>
+        <div class="step reveal">
+          <div class="num">STEP 02</div>
+          <h3>双击启动</h3>
+          <p>双击 <code>启动灵幻悬浮窗.bat</code>，小窗自动弹出、托盘出现图标。想要桌面图标，再双击一次 <code>创建桌面快捷方式.bat</code>。</p>
+        </div>
+        <div class="step reveal">
+          <div class="num">STEP 03</div>
+          <h3>按 Ctrl+Alt+D 开刷</h3>
+          <p>进游戏（建议无边框窗口化），按 <code>Ctrl+Alt+D</code> 呼出小窗；首次扫码登录一次抖音，之后直接刷。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 快捷键 ================= -->
+  <section class="section" id="hotkeys">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <span class="eyebrow"><span class="dot"></span>快捷键</span>
+        <h2>三个键，覆盖全部操作</h2>
+        <p>都是默认值，可以在设置里改成任何你顺手的组合。</p>
+      </div>
+      <div class="keys-panel">
+        <div class="keys-box reveal">
+          <div class="keyrow">
+            <div class="what">呼出 / 收起小窗<span>全局生效，游戏里也能按</span></div>
+            <kbd>Ctrl + Alt + D</kbd>
+          </div>
+          <div class="keyrow">
+            <div class="what">静音开关<span>不收起也能瞬间静音</span></div>
+            <kbd>Ctrl + Alt + M</kbd>
+          </div>
+          <div class="keyrow">
+            <div class="what">切换鼠标焦点<span>游戏 ⇄ 小窗，一个键来回切</span></div>
+            <kbd>Ctrl + A</kbd>
+          </div>
+        </div>
+        <div class="keys-note reveal">
+          <b>几个小细节</b>
+          <ul>
+            <li>小窗标题栏也有「切换焦点 / 静音 / 设置 / 收起」按钮，鼠标点也行。</li>
+            <li>设置里的「鼠标跟随窗口」开关默认开启：呼出即可直接刷，收起焦点自动归还。</li>
+            <li>关掉跟随开关后，呼出只显示不抢焦点，需要操作时按 <span class="kbd-inline">Ctrl+A</span> 手动接管。</li>
+            <li>想要完全退出，右键右下角托盘图标 → 「退出助手」。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 常见问题 ================= -->
+  <section class="section" id="faq">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <span class="eyebrow"><span class="dot"></span>常见问题</span>
+        <h2>你可能想先问几句</h2>
+      </div>
+      <div class="faq reveal">
+        <details open>
+          <summary>会不会影响游戏，甚至导致封号？</summary>
+          <div class="a"><p>本工具<b>不注入游戏进程、不读写游戏内存、不修改任何游戏文件</b>，只调用 Windows 自带的窗口显示/隐藏与焦点切换接口——本质上和你按 Alt+Tab 切到浏览器看网页差不多，只是又快又自动。收起小窗后它不会占用键盘鼠标，也不在游戏里留任何钩子。</p></div>
+        </details>
+        <details>
+          <summary>在游戏里能看到小窗，但鼠标移不过去？</summary>
+          <div class="a"><p>这是游戏的鼠标锁定机制：游戏窗口持有焦点时会锁定鼠标。本工具默认开启「鼠标跟随窗口」——呼出小窗的瞬间焦点就交给小窗，游戏自动释放鼠标，可以直接刷；收起时焦点精确还给游戏，游戏重新锁定。如果关掉了跟随，按一下 <span class="kbd-inline">Ctrl+A</span> 手动切换焦点即可。</p></div>
+        </details>
+        <details>
+          <summary>全屏游戏里看不到小窗怎么办？</summary>
+          <div class="a"><p>如果游戏用的是<b>独占全屏</b>，它会盖住所有悬浮窗口。把游戏画面设为「无边框窗口化」或「窗口化全屏」即可正常显示小窗，这也是大多数玩家推荐的设置。</p></div>
+        </details>
+        <details>
+          <summary>第一次打开被 Windows 提示“已保护你的电脑”？</summary>
+          <div class="a"><p>个人开源工具没有购买代码签名证书，Windows 会对所有未签名的新程序弹这个提示。点「<b>更多信息</b>」→「<b>仍要运行</b>」即可。如果杀毒软件误报，原因相同；源码完全公开，可以自行审查后从源码运行。</p></div>
+        </details>
+        <details>
+          <summary>只能配合某一款游戏用吗？</summary>
+          <div class="a"><p>不是。<b>这是一个通用的 Windows 小工具</b>，任何窗口化 / 无边框全屏的游戏或软件都能呼出小窗；只是针对游戏时的鼠标锁定和焦点归还做了特别细的优化，玩起来不会别扭。</p></div>
+        </details>
+        <details>
+          <summary>便携版和源码版有什么区别？</summary>
+          <div class="a"><p><b>便携版</b>（约 157 MB）内置运行环境，解压即用，不需要装任何东西，适合直接开玩；<b>源码版</b>（约 45 KB）只有源码和启动脚本，需要自己装 Node.js 并执行 <code>npm install</code>，适合想研究代码或自己改的人。两个版本功能完全一致。</p></div>
+        </details>
+        <details>
+          <summary>会上传我的数据吗？</summary>
+          <div class="a"><p>不会。工具本身<b>没有服务器、没有统计、没有自动更新</b>，唯一的对外网络访问就是你主动打开的抖音网页。登录 Cookie、窗口位置、快捷键设置全部只保存在本机用户目录；便携版压缩包里不包含任何个人数据，删掉文件夹即可清除。</p></div>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 底部 CTA ================= -->
+  <section class="section-tight">
+    <div class="wrap">
+      <div class="cta reveal">
+        <div>
+          <h2>装好就能用，朋友也在用</h2>
+          <p>免费开源，欢迎分享给一起开黑的朋友。使用中遇到问题，欢迎邮件反馈。</p>
+        </div>
+        <div class="actions">
+          <a class="btn btn-primary" href="download.html">去下载</a>
+          <a class="btn btn-ghost" href="mailto:linghuanxinlong@foxmail.com">反馈邮箱</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<!-- ================= 页脚 ================= -->
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-top">
+      <div class="footer-brand">
+        <span class="brand-word"><i>灵</i><i>幻</i></span>
+        <p>一个不打扰游戏的抖音悬浮小窗。</p>
+      </div>
+      <div class="footer-links">
+        <a href="index.html">介绍</a>
+        <a href="download.html">下载</a>
+        <a href="https://github.com/hezaixuan/linghuan-overlay" target="_blank" rel="noopener">GitHub</a>
+        <a href="mailto:linghuanxinlong@foxmail.com">反馈邮箱</a>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>反馈与交流：linghuanxinlong@foxmail.com</span>
+      <span>本项目为个人兴趣作品，仅用于学习交流，采用 MIT 许可证。抖音为字节跳动旗下产品，本工具与字节跳动无关联。</span>
+      <span>© <span data-year>2026</span> 灵幻</span>
+    </div>
+  </div>
+</footer>
+
+<script src="assets/main.js"></script>
+</body>
+</html>

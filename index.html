@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #111217; font-family: "Microsoft YaHei", sans-serif; user-select: none; }
+  #bar { height: 36px; display: flex; align-items: center; padding: 0 8px 0 12px; background: #1b1d24; color: #e8e8ec; -webkit-app-region: drag; border-bottom: 1px solid #2c2f38; }
+  #title { font-size: 12px; font-weight: 500; white-space: nowrap; }
+  #brand { font-weight: 600; letter-spacing: 1px; }
+  #brand span { display: inline-block; animation: lightup 3.2s ease-in-out infinite; }
+  #brand span:nth-child(2) { animation-delay: 0.2s; }
+  @keyframes lightup { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+  #hint { font-size: 11px; color: #8a8d99; margin-left: 10px; white-space: nowrap; }
+  #spacer { flex: 1; }
+  button { -webkit-app-region: no-drag; background: #2a2d36; color: #d8dae0; border: 1px solid #3a3e49; border-radius: 4px; font-size: 11px; padding: 4px 7px; margin-left: 5px; cursor: pointer; }
+  button:hover { background: #353945; }
+  #grip { position: absolute; right: 2px; bottom: 2px; width: 12px; height: 12px; pointer-events: none; border-right: 2px solid #6b6f7c; border-bottom: 2px solid #6b6f7c; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <span id="title">抖音小窗 <span id="brand" style="color:#8fb6ff"><span>灵</span><span>幻</span></span></span>
+  <span id="hint">Ctrl+Alt+D 收起</span>
+  <span id="spacer"></span>
+  <button id="switchBtn" title="按 Ctrl+D：在游戏 / 原界面与小窗之间切换鼠标焦点">切换焦点</button>
+  <button id="muteBtn" title="静音开关">静音</button>
+  <button id="setBtn" title="设置快捷键">设置</button>
+  <button id="hideBtn" title="收起小窗">收起</button>
+</div>
+<div id="grip"></div>
+<script>
+  document.getElementById('switchBtn').onclick = () => window.overlay.switchFocus();
+  const muteBtn = document.getElementById('muteBtn');
+  muteBtn.onclick = () => window.overlay.toggleMute();
+  window.overlay.onMuteState((muted) => { muteBtn.textContent = muted ? '取消静音' : '静音'; });
+  window.overlay.onHotkeyState((hk) => { document.getElementById('hint').textContent = (hk || '未设置') + ' 收起'; });
+  window.overlay.onFocusState((onOverlay) => { document.getElementById('switchBtn').textContent = onOverlay ? '切回游戏' : '切到小窗'; });
+  document.getElementById('setBtn').onclick = () => window.overlay.openSettings();
+  document.getElementById('hideBtn').onclick = () => window.overlay.hide();
+</script>
+</body>
+</html>

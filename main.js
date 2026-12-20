@@ -1,0 +1,457 @@
+const { app, BrowserWindow, globalShortcut, Tray, Menu, WebContentsView, nativeImage, ipcMain, screen, shell } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const { spawn } = require('child_process');
+
+const DOUYIN_URL = 'https://www.douyin.com/';
+const BAR_H = 36;
+const TRAY_ICON = 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAALElEQVR4nGNgGDRAQlLhPymYdga8d3HBi4kyAJet9DNgGHhhYMNg4FLigAEAne/kDWQwQ5wAAAAASUVORK5CYII=';
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0';
+
+// 锁定用户数据目录：避免改 package.json 的 name 后抖音登录态/配置丢失
+try { app.setPath('userData', path.join(app.getPath('appData'), 'ddnet-douyin-overlay')); } catch (e) {}
+const cfgPath = path.join(app.getPath('userData'), 'overlay-config.json');
+const logPath = path.join(app.getPath('userData'), 'overlay.log');
+const defaults = {
+  width: 860, height: 1040, x: null, y: null, muted: false, zoom: 1.0,
+  followFocus: true,
+  hotkeys: { toggle: 'Ctrl+Alt+D', mute: 'Ctrl+Alt+M', mouse: 'Ctrl+A' },
+};
+let config = { ...defaults };
+try {
+  if (fs.existsSync(cfgPath)) config = { ...defaults, ...JSON.parse(fs.readFileSync(cfgPath, 'utf8')) };
+} catch (e) {}
+config.hotkeys = { ...defaults.hotkeys, ...(config.hotkeys || {}) };
+if (!config.sizeMigrated) { config.width = defaults.width; config.height = defaults.height; config.sizeMigrated = true; }
+
+function log(msg) {
+  try { fs.appendFileSync(logPath, `[${new Date().toISOString()}] ${msg}\n`); } catch (e) {}
+}
+let saveTimer = null;
+function saveConfigSoon() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      const b = win && !win.isDestroyed() ? win.getBounds() : null;
+      if (b) { config.x = b.x; config.y = b.y; config.width = b.width; config.height = b.height; }
+      fs.writeFileSync(cfgPath, JSON.stringify(config));
+    } catch (e) { log('saveConfig failed: ' + e.message); }
+  }, 400);
+}
+
+let win = null;
+let view = null;
+let tray = null;
+let settingsWin = null;
+let muted = !!config.muted;
+let originHwnd = 0; // 打开小窗前的前台窗口句柄，收起时把焦点精确还给它
+if (config.followFocus === undefined) config.followFocus = defaults.followFocus;
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => showOverlay());
+  app.whenReady().then(boot).catch((e) => log('boot failed: ' + e.message));
+}
+
+function boot() {
+  log('boot start');
+  Menu.setApplicationMenu(null);
+  const display = screen.getPrimaryDisplay().workArea;
+  const w = Math.max(320, Math.min(1200, Number(config.width) || 480));
+  const h = Math.max(400, Math.min(1400, Number(config.height) || 820));
+  const x = Number.isFinite(config.x) ? config.x : display.x + display.width - w - 30;
+  const y = Number.isFinite(config.y) ? config.y : display.y + 80;
+
+  win = new BrowserWindow({
+    width: w,
+    height: h,
+    x, y,
+    frame: false,
+    show: false,
+    resizable: true,
+    movable: true,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    fullscreenable: false,
+    hasShadow: true,
+    icon: path.join(__dirname, 'icon.ico'),
+    backgroundColor: '#111217',
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      preload: path.join(__dirname, 'preload.js'),
+    },
+  });
+  win.setAlwaysOnTop(true, 'screen-saver');
+  try { win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); } catch (e) {}
+
+  const ses = sessionForDouyin();
+  ses.setUserAgent(UA);
+  ses.setPermissionRequestHandler((wc, permission, callback) => {
+    callback(['clipboard-read', 'clipboard-write'].includes(permission));
+  });
+
+  view = new WebContentsView({ webPreferences: { nodeIntegration: false, contextIsolation: true, partition: 'persist:douyin' } });
+  view.setBackgroundColor('#000000');
+  win.contentView.addChildView(view);
+
+  view.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) view.webContents.loadURL(url);
+    return { action: 'deny' };
+  });
+  view.webContents.on('did-finish-load', () => log('douyin loaded: ' + view.webContents.getURL()));
+  view.webContents.on('did-fail-load', (e, code, desc) => log('douyin load failed: ' + code + ' ' + desc));
+  view.webContents.on('enter-html-full-screen', () => log('html fullscreen entered'));
+
+  view.webContents.loadURL(DOUYIN_URL);
+  view.webContents.setAudioMuted(muted);
+  try { view.webContents.setZoomFactor(Number(config.zoom) || 1.0); } catch (e) {}
+
+  win.loadFile(path.join(__dirname, 'index.html'));
+  layoutView();
+
+  win.on('resize', () => { layoutView(); saveConfigSoon(); });
+  win.on('moved', saveConfigSoon);
+  win.on('closed', () => { win = null; view = null; });
+
+  createTray();
+  registerShortcuts();
+  ensureHelper();
+  helperCmd('PING'); // 预热：先让辅助进程完成一次性加载，后续捕获/归还都是毫秒级
+  showOverlay();
+  log('boot done');
+}
+
+function sessionForDouyin() {
+  const { session } = require('electron');
+  return session.fromPartition('persist:douyin');
+}
+
+function layoutView() {
+  if (!win || !view || win.isDestroyed()) return;
+  const [w, h] = win.getSize();
+  view.setBounds({ x: 0, y: BAR_H, width: w, height: Math.max(1, h - BAR_H) });
+}
+
+// ---- 常驻系统辅助进程 ----
+// 一次启动、后续直接写 stdin，避免每次激活都新起 PowerShell（那正是之前"慢"的原因）
+let helperProc = null;
+let helperBuf = '';
+let helperPending = [];
+
+function ensureHelper() {
+  if (helperProc && !helperProc.killed && helperProc.exitCode === null) return;
+  helperBuf = '';
+  helperPending = [];
+  try {
+    helperProc = spawn('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+      '-File', path.join(__dirname, 'winhelper-daemon.ps1'),
+    ], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+    helperProc.stdout.setEncoding('utf8');
+    helperProc.stdout.on('data', (chunk) => {
+      helperBuf += chunk;
+      let i;
+      while ((i = helperBuf.indexOf('\n')) >= 0) {
+        const line = helperBuf.slice(0, i).trim();
+        helperBuf = helperBuf.slice(i + 1);
+        if (!line) continue;
+        const resolve = helperPending.shift();
+        if (resolve) resolve(line);
+      }
+    });
+    helperProc.on('exit', () => { helperProc = null; });
+    helperProc.on('error', () => { helperProc = null; });
+  } catch (e) { log('helper spawn failed: ' + e.message); }
+}
+
+function helperCmd(cmd, timeoutMs) {
+  return new Promise((resolve) => {
+    ensureHelper();
+    if (!helperProc) { resolve(''); return; }
+    let done = false;
+    const finish = (line) => { if (!done) { done = true; resolve(line); } };
+    helperPending.push(finish);
+    try { helperProc.stdin.write(cmd + '\n'); }
+    catch (e) {
+      const ix = helperPending.indexOf(finish);
+      if (ix >= 0) helperPending.splice(ix, 1);
+      resolve('');
+      return;
+    }
+    setTimeout(() => {
+      if (done) return;
+      const ix = helperPending.indexOf(finish);
+      if (ix >= 0) helperPending.splice(ix, 1);
+      done = true;
+      resolve('');
+    }, timeoutMs || 1500);
+  });
+}
+
+// 抢焦点前记录当前前台窗口（你打开小窗前所在的界面），收起时精确归还给它
+async function captureOrigin() {
+  const res = await helperCmd('CAPTURE');
+  const parts = res.split('|');
+  const hwnd = Number(parts[1]) || 0;
+  const pid = Number(parts[2]) || 0;
+  if (hwnd > 0 && pid !== process.pid) {
+    originHwnd = hwnd;
+    log('origin captured: hwnd=' + hwnd + ' pid=' + pid + ' name=' + (parts[3] || ''));
+  } else {
+    originHwnd = 0;
+    log('origin skipped: hwnd=' + hwnd + ' name=' + (parts[3] || ''));
+  }
+}
+
+// 把焦点精确还给打开前的窗口（毫秒级，ALT 轻击突破前台锁）
+async function restoreFocus() {
+  if (!originHwnd) { log('restoreFocus: no origin, natural'); return; }
+  const res = await helperCmd('FOCUS ' + originHwnd);
+  log('restoreFocus hwnd=' + originHwnd + ' -> ' + res);
+}
+
+// 焦点交给小窗：先记住原窗口，再抢焦点（游戏失焦即释放鼠标）
+async function focusOverlay() {
+  await captureOrigin();
+  grabFocusToOverlay();
+}
+
+const hotkeyHandlers = {
+  toggle: () => {
+    log('hotkey toggle');
+    if (win && !win.isDestroyed() && win.isVisible()) hideOverlay(); else showOverlay();
+  },
+  mute: () => { log('hotkey mute'); toggleMute(); },
+  mouse: () => { log('hotkey switch focus'); switchFocus(); },
+};
+
+function registerHotkeys(hk) {
+  globalShortcut.unregisterAll();
+  const results = {};
+  for (const name of Object.keys(hotkeyHandlers)) {
+    const accel = hk[name];
+    results[name] = accel ? globalShortcut.register(accel, hotkeyHandlers[name]) : true;
+    log(`hotkey ${name}=${accel || 'disabled'} -> ${results[name]}`);
+  }
+  return results;
+}
+
+function registerShortcuts() { registerHotkeys(config.hotkeys); }
+
+function openSettings() {
+  if (settingsWin && !settingsWin.isDestroyed()) { settingsWin.focus(); return; }
+  // 先隐藏创建，等内容真正渲染完成（ready-to-show）再显示，避免出现白屏空窗口
+  settingsWin = new BrowserWindow({
+    width: 460, height: 560, resizable: false, minimizable: false,
+    show: false,
+    backgroundColor: '#f6f7f9',
+    alwaysOnTop: true,
+    icon: path.join(__dirname, 'icon.ico'),
+    title: '悬浮窗设置 · 灵幻',
+    webPreferences: {
+      nodeIntegration: false, contextIsolation: true,
+      preload: path.join(__dirname, 'settings-preload.js'),
+    },
+  });
+  // 设置窗打开期间把小窗降到普通置顶，确保设置窗不会被小窗盖住
+  try { if (win && !win.isDestroyed()) win.setAlwaysOnTop(true, 'floating'); } catch (e) {}
+  globalShortcut.unregisterAll();
+  log('hotkeys suspended while settings open');
+
+  let shown = false;
+  const reveal = (why) => {
+    if (shown || !settingsWin || settingsWin.isDestroyed()) return;
+    shown = true;
+    try { settingsWin.setAlwaysOnTop(true, 'screen-saver'); settingsWin.moveTop(); settingsWin.show(); settingsWin.focus(); } catch (e) {}
+    try { settingsWin.webContents.invalidate(); } catch (e) {}
+    log('settings revealed (' + why + ')');
+  };
+
+  const wc = settingsWin.webContents;
+  wc.on('did-fail-load', (e, code, desc, url, isMain) => {
+    log('settings did-fail-load ' + code + ' ' + desc + ' ' + url);
+    if (isMain) setTimeout(() => { try { settingsWin && settingsWin.loadFile(path.join(__dirname, 'settings.html')); } catch (err) {} }, 300);
+  });
+  wc.on('render-process-gone', (e, d) => {
+    log('settings render-gone: ' + JSON.stringify(d));
+    if (settingsWin && !settingsWin.isDestroyed()) setTimeout(() => { try { settingsWin.reload(); } catch (err) {} }, 300);
+  });
+  wc.on('did-finish-load', () => { log('settings did-finish-load'); reveal('did-finish-load'); });
+  settingsWin.once('ready-to-show', () => reveal('ready-to-show'));
+  // 兜底：即使事件没来，最多 1 秒也把窗口显示出来
+  const fallbackTimer = setTimeout(() => reveal('fallback'), 1000);
+  settingsWin.loadFile(path.join(__dirname, 'settings.html')).catch((e) => log('settings load error: ' + e.message));
+
+  settingsWin.on('closed', () => {
+    clearTimeout(fallbackTimer);
+    settingsWin = null;
+    try { if (win && !win.isDestroyed()) win.setAlwaysOnTop(true, 'screen-saver'); } catch (e) {}
+    registerShortcuts();
+    log('hotkeys resumed');
+  });
+  log('settings opened');
+}
+
+const PAUSE_JS = "(function(){var v=document.querySelectorAll('video');for(var i=0;i<v.length;i++){try{v[i].dataset.overlayPaused=v[i].paused?'0':'1';v[i].pause();}catch(e){}}})()";
+const RESUME_JS = "(function(){var v=document.querySelectorAll('video');for(var i=0;i<v.length;i++){try{if(v[i].dataset.overlayPaused==='1'){v[i].dataset.overlayPaused='0';var p=v[i].play();if(p&&p.catch)p.catch(function(){});}}catch(e){}}})()";
+
+function runInView(code) {
+  if (view && !view.webContents.isDestroyed()) {
+    try { const p = view.webContents.executeJavaScript(code); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+  }
+}
+function setViewAudio(m) {
+  if (view && !view.webContents.isDestroyed()) {
+    try { view.webContents.setAudioMuted(m); } catch (e) {}
+  }
+}
+
+// 把焦点真正抢到小窗：游戏失焦后自动释放鼠标，就能操作抖音
+function grabFocusToOverlay() {
+  if (!win || win.isDestroyed()) return;
+  try {
+    win.setAlwaysOnTop(false);
+    win.setAlwaysOnTop(true, 'screen-saver');
+    win.focus();
+    win.moveTop();
+    win.webContents.focus();
+  } catch (e) { log('grabFocus error: ' + e.message); }
+  log('grabFocus: focused=' + win.isFocused());
+}
+
+function showOverlay() {
+  if (!win || win.isDestroyed()) { log('window gone, ignoring show'); return; }
+  const wasVisible = win.isVisible();
+  if (!wasVisible) {
+    win.showInactive();
+    log('showInactive');
+  }
+  win.setAlwaysOnTop(true, 'screen-saver');
+  layoutView();
+  setViewAudio(muted);
+  runInView(RESUME_JS);
+  if (config.followFocus && !wasVisible) focusOverlay(); // 跟随模式：打开即可操作（先记原窗口）
+  try {
+    win.webContents.send('hotkey-state', config.hotkeys.toggle);
+    win.webContents.send('focus-state', config.followFocus ? true : !!win.isFocused());
+  } catch (e) {}
+}
+
+function hideOverlay() {
+  if (!win || win.isDestroyed()) return;
+  runInView(PAUSE_JS);
+  setViewAudio(true);
+  win.hide();
+  try { win.blur(); } catch (e) {}
+  // 精确归还焦点到"打开小窗前的窗口"，而不是让 Windows 随机决定 → 稳定、即时
+  restoreFocus();
+  log('hidden');
+}
+
+// 手动接管鼠标（兼容旧按钮/托盘入口）
+function grabMouse() {
+  if (!win || win.isDestroyed()) { log('grabMouse: no window'); return; }
+  if (!win.isVisible()) win.show();
+  layoutView();
+  setViewAudio(muted);
+  runInView(RESUME_JS);
+  focusOverlay(); // 先记原窗口，再抢焦点
+}
+
+// Ctrl+A 一键切换：焦点在游戏/原界面 → 切到小窗；焦点在小窗 → 交还游戏/原界面
+function switchFocus() {
+  if (!win || win.isDestroyed()) { log('switchFocus: no window'); return; }
+  if (!win.isVisible()) { grabMouse(); log('switchFocus -> hidden, shown & grabbed'); return; }
+  const focused = !!win.isFocused();
+  if (focused) {
+    try { win.blur(); } catch (e) {}
+    restoreFocus(); // 精确归还，不用点一下
+    log('switchFocus -> previous window (restored)');
+    try { win.webContents.send('focus-state', false); } catch (e) {}
+  } else {
+    grabMouse();
+    log('switchFocus -> overlay');
+    try { win.webContents.send('focus-state', true); } catch (e) {}
+  }
+}
+
+function toggleMute() {
+  muted = !muted;
+  config.muted = muted;
+  setViewAudio(muted || !win || !win.isVisible());
+  if (win && !win.isDestroyed()) win.webContents.send('mute-state', muted);
+  saveConfigSoon();
+  log('mute=' + muted);
+}
+
+function setSize(w, h) {
+  if (!win || win.isDestroyed()) return;
+  win.setSize(Math.max(320, Math.min(1200, w)), Math.max(400, Math.min(1400, h)));
+  layoutView();
+  saveConfigSoon();
+}
+
+function createTray() {
+  try {
+    const trayIcon = nativeImage.createFromPath(path.join(__dirname, 'icon.ico')).resize({ width: 16, height: 16 });
+    tray = new Tray(trayIcon.isEmpty() ? nativeImage.createFromDataURL('data:image/png;base64,' + TRAY_ICON) : trayIcon);
+    tray.setToolTip('灵幻 · 抖音悬浮小窗 · ' + (config.hotkeys.toggle || '未设置') + ' 呼出');
+    const menu = () => Menu.buildFromTemplate([
+      { label: win && win.isVisible() ? '隐藏小窗' : '显示小窗', click: () => (win && win.isVisible() ? hideOverlay() : showOverlay()) },
+      { label: '切换鼠标焦点（游戏 ⇄ 小窗）', click: switchFocus },
+      { label: muted ? '取消静音' : '静音', click: toggleMute },
+      { label: '设置（自定义快捷键）', click: openSettings },
+      { type: 'separator' },
+      { label: '在浏览器打开抖音', click: () => shell.openExternal(DOUYIN_URL) },
+      { label: '关于 · 灵幻', click: () => shell.openExternal('https://github.com/你的用户名/linghuan-douyin-overlay') },
+      { label: '退出助手', click: () => app.quit() },
+    ]);
+    tray.setContextMenu(menu());
+    tray.on('click', () => (win && win.isVisible() ? hideOverlay() : showOverlay()));
+  } catch (e) { log('tray failed: ' + e.message); }
+}
+
+ipcMain.on('overlay-hide', hideOverlay);
+ipcMain.on('overlay-focus-game', switchFocus);
+ipcMain.on('overlay-grab-mouse', switchFocus);
+ipcMain.on('overlay-switch-focus', switchFocus);
+ipcMain.on('overlay-toggle-mute', toggleMute);
+ipcMain.on('overlay-set-size', (e, w, h) => setSize(w, h));
+ipcMain.on('overlay-open-browser', () => shell.openExternal(DOUYIN_URL));
+ipcMain.on('overlay-quit', () => app.quit());
+ipcMain.on('overlay-open-settings', openSettings);
+ipcMain.on('settings-close', () => { if (settingsWin && !settingsWin.isDestroyed()) settingsWin.close(); });
+
+ipcMain.handle('settings-get', () => ({ hotkeys: { ...config.hotkeys }, followFocus: !!config.followFocus }));
+ipcMain.handle('settings-save', (e, data) => {
+  // 兼容旧格式：直接传 hotkeys 对象；新格式：{ hotkeys, followFocus }
+  const src = (data && data.hotkeys) ? data.hotkeys : data;
+  const next = {
+    toggle: typeof src.toggle === 'string' ? src.toggle.trim() : '',
+    mute: typeof src.mute === 'string' ? src.mute.trim() : '',
+    mouse: typeof src.mouse === 'string' ? src.mouse.trim() : '',
+  };
+  const newFollow = (data && typeof data.followFocus === 'boolean') ? data.followFocus : config.followFocus;
+  const results = registerHotkeys(next);
+  if (settingsWin && !settingsWin.isDestroyed()) globalShortcut.unregisterAll();
+  if (Object.values(results).some((ok) => !ok)) {
+    registerHotkeys(config.hotkeys);
+    if (settingsWin && !settingsWin.isDestroyed()) globalShortcut.unregisterAll();
+    log('hotkey save failed, rolled back');
+    return { ok: false, results };
+  }
+  config.hotkeys = next;
+  config.followFocus = newFollow;
+  saveConfigSoon();
+  if (win && !win.isDestroyed()) { try { win.webContents.send('hotkey-state', next.toggle); } catch (e) {} }
+  log('settings saved: hotkeys=' + JSON.stringify(next) + ' followFocus=' + newFollow);
+  return { ok: true, results };
+});
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  try { if (helperProc && !helperProc.killed) { helperProc.stdin.write('EXIT\n'); helperProc.kill(); } } catch (e) {}
+  log('quit');
+});
