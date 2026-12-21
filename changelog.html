@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>更新日志 · 灵幻</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Microsoft YaHei", sans-serif; font-size: 13px; color: #222; background: #f6f7f9; }
+  .head { padding: 16px 20px 12px; background: #fff; border-bottom: 1px solid #e6e8ee; }
+  .headtop { display: flex; align-items: center; justify-content: space-between; }
+  .brand { display: inline-flex; align-items: center; gap: 7px; }
+  .brand .word { font-size: 14px; font-weight: 600; letter-spacing: 2px; color: #2f6fd0; }
+  .brand .word i { font-style: normal; display: inline-block; animation: lightup 3.2s ease-in-out infinite; }
+  .brand .word i:nth-child(2) { animation-delay: 0.2s; }
+  @keyframes lightup { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+  .cur { font-size: 11px; color: #8a8d99; }
+  .cur b { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 10px; background: #eef3fb; color: #2f6fd0; font-weight: 600; }
+  h1 { margin: 12px 0 3px; font-size: 17px; font-weight: 600; }
+  .sub { margin: 0; font-size: 12px; color: #888; }
+  .list { padding: 6px 20px 4px; max-height: 430px; overflow: auto; }
+  .rel { padding: 14px 0 12px; border-bottom: 1px solid #e9ebf0; }
+  .rel:last-child { border-bottom: none; }
+  .relhead { display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; }
+  .ver { font-size: 14px; font-weight: 600; color: #222; }
+  .tag-new { padding: 1px 7px; border-radius: 9px; font-size: 10px; font-weight: 600; color: #fff; background: #2f9e5e; }
+  .date { font-size: 11px; color: #9a9daa; }
+  .title { margin: 5px 0 8px; font-size: 12px; color: #555; }
+  ul { margin: 0; padding-left: 2px; list-style: none; }
+  li { position: relative; padding: 3px 0 3px 42px; line-height: 1.6; color: #444; font-size: 12px; }
+  .badge { position: absolute; left: 0; top: 4px; padding: 0 6px; border-radius: 4px; font-size: 10px; line-height: 18px; font-weight: 600; }
+  .t-new { color: #2a8a4a; background: #eaf7ef; }
+  .t-improve { color: #2f6fd0; background: #eef3fb; }
+  .t-fix { color: #c4761a; background: #fdf3e6; }
+  .foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 20px; background: #fff; border-top: 1px solid #e6e8ee; }
+  .meta { font-size: 11px; color: #9a9daa; line-height: 1.5; user-select: text; }
+  button { padding: 8px 22px; border: 1px solid #2f6fd0; border-radius: 6px; background: #2f6fd0; color: #fff; font-size: 13px; cursor: pointer; }
+  button:hover { background: #2a63bd; }
+</style>
+</head>
+<body>
+<div class="head">
+  <div class="headtop">
+    <span class="brand"><span class="word"><i>灵</i><i>幻</i></span></span>
+    <span class="cur">当前版本<b id="curVer">—</b></span>
+  </div>
+  <h1>更新日志</h1>
+  <p class="sub" id="sub">每次更新做了什么，都记在这里</p>
+</div>
+<div class="list" id="list"></div>
+<div class="foot">
+  <span class="meta"><b>反馈邮箱</b> linghuanxinlong@foxmail.com</span>
+  <button id="ok">知道了</button>
+</div>
+<script>
+  const labelMap = { 'new': '新增', 'improve': '优化', 'fix': '修复' };
+  const clsMap = { 'new': 't-new', 'improve': 't-improve', 'fix': 't-fix' };
+  const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+
+  function render(data) {
+    const cur = data.current || '';
+    document.getElementById('curVer').textContent = 'v' + cur;
+    const releases = data.releases || [];
+    const latest = releases[0] && releases[0].version === cur ? '当前已是最新版本' : '已更新到最新版本，下面是本次与历史改动';
+    document.getElementById('sub').textContent = latest;
+    document.getElementById('list').innerHTML = releases.map((r, i) => {
+      const isCur = r.version === cur;
+      const items = (r.items || []).map((it) => {
+        const k = labelMap[it.type] ? it.type : 'improve';
+        return '<li><span class="badge ' + clsMap[k] + '">' + labelMap[k] + '</span>' + esc(it.text) + '</li>';
+      }).join('');
+      return '<div class="rel"><div class="relhead"><span class="ver">v' + esc(r.version) + '</span>' +
+        (isCur ? '<span class="tag-new">当前版本</span>' : '') +
+        '<span class="date">' + esc(r.date || '') + '</span></div>' +
+        '<div class="title">' + esc(r.title || '') + '</div><ul>' + items + '</ul></div>';
+    }).join('');
+  }
+
+  window.changelogApi.get().then(render).catch(() => {
+    document.getElementById('list').innerHTML = '<div class="rel">暂时无法读取更新日志。</div>';
+  });
+  document.getElementById('ok').onclick = () => { window.changelogApi.seen(document.getElementById('curVer').textContent.replace(/^v/, '')); window.changelogApi.close(); };
+</script>
+</body>
+</html>

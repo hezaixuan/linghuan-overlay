@@ -27,6 +27,12 @@ const logPath = path.join(app.getPath('userData'), 'overlay.log');
 const defaults = {
   width: 860, height: 1040, x: null, y: null, muted: false, zoom: 1.0,
   followFocus: true,
+  mouseLeaveHide: false, // 唤出后光标自动移到小窗；光标移出小窗范围立即收起并归还焦点
+  changelogAuto: true,   // 检测到新版本时自动弹出更新日志
+  seenChangelog: null,   // 已读更新日志的版本号（来自 package.json version）
+  checkUpdate: true,     // 启动时只读官网版本文件，检查是否有新版本（不上传任何数据）
+  updateUrl: '',         // 版本文件地址，留空用内置官网地址（便于临时指向本地测试）
+  notifiedVersion: null, // 已提示过的新版本，避免重复气泡
   hotkeys: { toggle: 'Ctrl+Alt+D', mute: 'Ctrl+Alt+M', mouse: 'Ctrl+A' },
 };
 let config = { ...defaults };
@@ -35,6 +41,14 @@ try {
 } catch (e) {}
 config.hotkeys = { ...defaults.hotkeys, ...(config.hotkeys || {}) };
 if (!config.sizeMigrated) { config.width = defaults.width; config.height = defaults.height; config.sizeMigrated = true; }
+
+// ---- 版本 & 更新日志 ----
+const APP_VERSION = (() => { try { return require('./package.json').version || '0.0.0'; } catch (e) { return '0.0.0'; } })();
+const DEFAULT_UPDATE_URL = 'https://hezaixuan.github.io/linghuan-overlay/version.json';
+let remoteUpdate = null; // { version, note, url } 官网检测到的新版本
+config.changelogAuto = config.changelogAuto !== false;
+config.checkUpdate = config.checkUpdate !== false;
+if (config.seenChangelog === undefined) config.seenChangelog = null;
 
 function log(msg) {
   try { fs.appendFileSync(logPath, `[${new Date().toISOString()}] ${msg}\n`); } catch (e) {}
@@ -55,9 +69,11 @@ let win = null;
 let view = null;
 let tray = null;
 let settingsWin = null;
+let changelogWin = null;
 let muted = !!config.muted;
 let originHwnd = 0; // 打开小窗前的前台窗口句柄，收起时把焦点精确还给它
 if (config.followFocus === undefined) config.followFocus = defaults.followFocus;
+config.mouseLeaveHide = !!config.mouseLeaveHide;
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -135,13 +151,23 @@ function boot() {
   createTray();
   registerShortcuts();
   ensureHelper();
-  helperCmd('PING'); // 预热：先让辅助进程完成一次性加载，后续捕获/归还都是毫秒级
-  showOverlay();
+  // 有新版本要弹更新日志时：先预热辅助进程、弹日志，暂不呼出小窗，
+  // 避免小窗的抢焦点 / 移光标把日志窗口盖住；看完日志关闭后再照常呼出
+  const needChangelog = config.changelogAuto && config.seenChangelog !== APP_VERSION;
+  if (needChangelog) {
+    helperCmd('PING');
+    setTimeout(() => openChangelog(true), 700);
+  } else {
+    // 先等辅助进程预热完成（PING 回来），再呼出：保证捕获原窗口/移动光标都能立刻拿到响应
+    helperCmd('PING').then(() => showOverlay());
+  }
   log('boot done');
   // 性能保护：子进程降到低于正常优先级，并记录一次 GPU 加速状态方便排查卡顿
   lowerChildPriority();
   priorityTimer = setInterval(() => { lowerChildPriority(); enforceHiddenQuiet(); }, 4000);
   setTimeout(logGpuStatus, 3000);
+  // 启动时只读一次官网版本文件（几百字节、不上传任何数据），失败静默
+  setTimeout(checkUpdate, 4000);
 }
 
 // 收起期间兜底：页面若自行恢复播放（切下一个视频/刷新/重载），每 4 秒再压一次
@@ -296,7 +322,7 @@ function openSettings() {
   if (settingsWin && !settingsWin.isDestroyed()) { settingsWin.focus(); return; }
   // 先隐藏创建，等内容真正渲染完成（ready-to-show）再显示，避免出现白屏空窗口
   settingsWin = new BrowserWindow({
-    width: 460, height: 560, resizable: false, minimizable: false,
+    width: 460, height: 730, resizable: false, minimizable: false,
     show: false,
     backgroundColor: '#f6f7f9',
     alwaysOnTop: true,
@@ -309,6 +335,7 @@ function openSettings() {
   });
   // 设置窗打开期间把小窗降到普通置顶，确保设置窗不会被小窗盖住
   try { if (win && !win.isDestroyed()) win.setAlwaysOnTop(true, 'floating'); } catch (e) {}
+  stopMouseLeaveWatch(); // 调设置时鼠标会离开小窗，暂停“移出即收起”
   globalShortcut.unregisterAll();
   log('hotkeys suspended while settings open');
 
@@ -341,9 +368,75 @@ function openSettings() {
     settingsWin = null;
     try { if (win && !win.isDestroyed()) win.setAlwaysOnTop(true, 'screen-saver'); } catch (e) {}
     registerShortcuts();
+    if (config.mouseLeaveHide && win && !win.isDestroyed() && win.isVisible()) startMouseLeaveWatch();
     log('hotkeys resumed');
   });
   log('settings opened');
+}
+
+// ---- 更新日志窗口：新版本自动弹出 / 托盘 & 设置手动打开 ----
+function openChangelog(auto) {
+  if (changelogWin && !changelogWin.isDestroyed()) { changelogWin.focus(); return; }
+  // 设置窗若开着先关掉，避免两个置顶窗叠在一起、快捷键状态错乱
+  if (settingsWin && !settingsWin.isDestroyed()) {
+    settingsWin.close();
+    setTimeout(() => openChangelog(auto), 350); // 等设置窗 closed 回调跑完（恢复热键/焦点）再弹
+    return;
+  }
+  changelogWin = new BrowserWindow({
+    width: 560, height: 720, resizable: false, minimizable: false,
+    show: false, center: true,
+    backgroundColor: '#f6f7f9',
+    alwaysOnTop: true,
+    icon: path.join(__dirname, 'icon.ico'),
+    title: '更新日志 · 灵幻',
+    webPreferences: {
+      nodeIntegration: false, contextIsolation: true,
+      preload: path.join(__dirname, 'changelog-preload.js'),
+    },
+  });
+  // 日志窗打开期间：暂停移出收起与热键，避免误触
+  stopMouseLeaveWatch();
+  globalShortcut.unregisterAll();
+  try { if (win && !win.isDestroyed()) win.setAlwaysOnTop(true, 'floating'); } catch (e) {}
+
+  let shown = false;
+  const reveal = (why) => {
+    if (shown || !changelogWin || changelogWin.isDestroyed()) return;
+    shown = true;
+    try { changelogWin.setAlwaysOnTop(true, 'screen-saver'); changelogWin.moveTop(); changelogWin.show(); changelogWin.focus(); } catch (e) {}
+    try { changelogWin.webContents.invalidate(); } catch (e) {}
+    log('changelog revealed (' + why + ')');
+  };
+  const wc = changelogWin.webContents;
+  wc.on('did-fail-load', (e, code, desc, url, isMain) => {
+    log('changelog did-fail-load ' + code + ' ' + desc + ' ' + url);
+    if (isMain) setTimeout(() => { try { changelogWin && changelogWin.loadFile(path.join(__dirname, 'changelog.html')); } catch (err) {} }, 300);
+  });
+  wc.on('render-process-gone', (e, d) => {
+    log('changelog render-gone: ' + JSON.stringify(d));
+    if (changelogWin && !changelogWin.isDestroyed()) setTimeout(() => { try { changelogWin.reload(); } catch (err) {} }, 300);
+  });
+  wc.on('did-finish-load', () => reveal('did-finish-load'));
+  changelogWin.once('ready-to-show', () => reveal('ready-to-show'));
+  const fallbackTimer = setTimeout(() => reveal('fallback'), 1000);
+  changelogWin.loadFile(path.join(__dirname, 'changelog.html')).catch((e) => log('changelog load error: ' + e.message));
+
+  changelogWin.on('closed', () => {
+    clearTimeout(fallbackTimer);
+    changelogWin = null;
+    // 看过即标记已读，下次同版本不再自动弹
+    config.seenChangelog = APP_VERSION;
+    saveConfigSoon();
+    refreshTrayMenu();
+    try { if (win && !win.isDestroyed()) win.setAlwaysOnTop(true, 'screen-saver'); } catch (e) {}
+    registerShortcuts();
+    // 自动弹出的场景：启动时为让日志先显示而没呼出小窗，这里补上正常启动行为
+    if (auto && win && !win.isDestroyed() && !win.isVisible()) setTimeout(showOverlay, 250);
+    if (config.mouseLeaveHide && win && !win.isDestroyed() && win.isVisible() && win.isFocused()) startMouseLeaveWatch();
+    log('changelog closed (seen=' + config.seenChangelog + ')');
+  });
+  log('changelog opened' + (auto ? ' (auto, new version)' : ''));
 }
 
 const PAUSE_JS = `(function(){
@@ -407,6 +500,95 @@ function grabFocusToOverlay() {
   log('grabFocus: focused=' + win.isFocused());
 }
 
+// ---- 鼠标移出小窗即收起：唤出后把光标移到小窗中央，光标一旦离开窗口范围立刻收起并归还焦点 ----
+let mouseWatchTimer = null;
+let mouseArmed = false; // 必须先观察到光标进入过小窗，才开始判定“离开”（避免刚呼出、光标还在路上时误收）
+let mouseOutsideTicks = 0;
+const EDGE_MARGIN = 20; // 窗口边缘外 20 DIP 的安全区：拖边框/右下角改尺寸时不会误收
+let leftHeld = false; // 左键是否按住（正在拖拽调整大小）
+let btnCheckPending = false;
+
+function stopMouseLeaveWatch() {
+  if (mouseWatchTimer) { clearInterval(mouseWatchTimer); mouseWatchTimer = null; }
+  mouseArmed = false;
+  mouseOutsideTicks = 0;
+  leftHeld = false;
+}
+
+// 拖拽调整大小时，光标可能被拖到窗口外；按住左键期间不收起
+function refreshLeftHeld() {
+  if (btnCheckPending) return;
+  btnCheckPending = true;
+  helperCmd('MOUSEBTN', 200).then((res) => {
+    leftHeld = /BTN\|1/.test(res || '');
+    btnCheckPending = false;
+  });
+}
+
+function startMouseLeaveWatch() {
+  stopMouseLeaveWatch();
+  if (!config.mouseLeaveHide || !win || win.isDestroyed()) return;
+  mouseWatchTimer = setInterval(() => {
+    try {
+      if (!config.mouseLeaveHide || !win || win.isDestroyed() || !win.isVisible()) { stopMouseLeaveWatch(); return; }
+      if (settingsWin && !settingsWin.isDestroyed()) return; // 设置窗打开时不触发
+      const pt = screen.getCursorScreenPoint();
+      const b = win.getBounds();
+      const inside = pt.x >= b.x && pt.x < b.x + b.width && pt.y >= b.y && pt.y < b.y + b.height;
+      if (inside) {
+        if (!mouseArmed) log('mouse entered overlay: armed');
+        mouseArmed = true;
+        mouseOutsideTicks = 0;
+        leftHeld = false;
+        return;
+      }
+      if (!mouseArmed) return; // 光标还没进入过小窗
+      // 边缘安全区：贴着/略出边框（改尺寸、拖右下角）时不算离开
+      const nearEdge = pt.x >= b.x - EDGE_MARGIN && pt.x < b.x + b.width + EDGE_MARGIN
+        && pt.y >= b.y - EDGE_MARGIN && pt.y < b.y + b.height + EDGE_MARGIN;
+      if (nearEdge) { refreshLeftHeld(); mouseOutsideTicks = 0; return; }
+      if (!btnCheckPending) refreshLeftHeld(); // 发起按键查询，不阻塞本次计数
+      if (leftHeld) { mouseOutsideTicks = 0; return; } // 拖拽中，不收起
+      mouseOutsideTicks++;
+      if (mouseOutsideTicks >= 2) { // 40ms×2：连续两次确认在安全区外，立刻收起
+        log('mouse left overlay at ' + pt.x + ',' + pt.y);
+        stopMouseLeaveWatch();
+        hideOverlay('mouse left');
+      }
+    } catch (e) {}
+  }, 40);
+}
+
+// 把光标移到小窗中央（Electron 坐标为 DIP，SetCursorPos 需要物理像素）
+async function warpCursorToOverlay() {
+  if (!win || win.isDestroyed()) return;
+  try {
+    const b = win.getBounds();
+    const dip = { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) };
+    let p = dip;
+    try { p = screen.dipToScreenPoint(dip); } catch (e) { p = dip; }
+    const res = await helperCmd('CURSOR ' + Math.round(p.x) + ' ' + Math.round(p.y));
+    log('cursor warped dip=' + dip.x + ',' + dip.y + ' px=' + Math.round(p.x) + ',' + Math.round(p.y) + ' -> ' + res);
+  } catch (e) { log('warp cursor failed: ' + e.message); }
+}
+
+function setMouseLeaveHide(on, why) {
+  config.mouseLeaveHide = !!on;
+  saveConfigSoon();
+  refreshTrayMenu();
+  log('mouseLeaveHide=' + config.mouseLeaveHide + (why ? ' (' + why + ')' : ''));
+  if (config.mouseLeaveHide) {
+    if (win && !win.isDestroyed() && win.isVisible()) {
+      if (win.isFocused()) {
+        startMouseLeaveWatch();
+        warpCursorToOverlay();
+      }
+    }
+  } else {
+    stopMouseLeaveWatch();
+  }
+}
+
 function showOverlay() {
   if (!win || win.isDestroyed()) { log('window gone, ignoring show'); return; }
   const wasVisible = win.isVisible();
@@ -418,22 +600,29 @@ function showOverlay() {
   layoutView();
   setViewAudio(muted);
   runInView(RESUME_JS);
-  if (config.followFocus && !wasVisible) focusOverlay(); // 跟随模式：打开即可操作（先记原窗口）
+  if (config.mouseLeaveHide) {
+    // 鼠标联动模式：呼出即接管焦点并把光标移进小窗，随后光标离开即收起
+    if (!wasVisible) { focusOverlay(); startMouseLeaveWatch(); warpCursorToOverlay(); refreshTrayMenu(); }
+  } else if (config.followFocus && !wasVisible) {
+    focusOverlay(); // 跟随模式：打开即可操作（先记原窗口）
+  }
   try {
     win.webContents.send('hotkey-state', config.hotkeys.toggle);
-    win.webContents.send('focus-state', config.followFocus ? true : !!win.isFocused());
+    win.webContents.send('focus-state', (config.followFocus || config.mouseLeaveHide) ? true : !!win.isFocused());
   } catch (e) {}
 }
 
-function hideOverlay() {
+function hideOverlay(reason) {
   if (!win || win.isDestroyed()) return;
+  stopMouseLeaveWatch();
   runInView(PAUSE_JS);
   setViewAudio(true);
   win.hide();
   try { win.blur(); } catch (e) {}
   // 精确归还焦点到"打开小窗前的窗口"，而不是让 Windows 随机决定 → 稳定、即时
   restoreFocus();
-  log('hidden');
+  log('hidden' + (reason ? ' (' + reason + ')' : ''));
+  refreshTrayMenu();
 }
 
 // 手动接管鼠标（兼容旧按钮/托盘入口）
@@ -469,6 +658,7 @@ function toggleMute() {
   setViewAudio(muted || !win || !win.isVisible());
   if (win && !win.isDestroyed()) win.webContents.send('mute-state', muted);
   saveConfigSoon();
+  refreshTrayMenu();
   log('mute=' + muted);
 }
 
@@ -479,22 +669,100 @@ function setSize(w, h) {
   saveConfigSoon();
 }
 
+// ---- 联网检查新版本：只读 version.json，不上传任何数据；失败静默 ----
+function compareVersions(a, b) {
+  const pa = String(a || '').split('.').map(Number);
+  const pb = String(b || '').split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] || 0, y = pb[i] || 0;
+    if (x > y) return 1;
+    if (x < y) return -1;
+  }
+  return 0;
+}
+
+function checkUpdate() {
+  if (!config.checkUpdate) { log('update check disabled'); return; }
+  const base = config.updateUrl || DEFAULT_UPDATE_URL;
+  const url = base + (base.indexOf('?') >= 0 ? '&' : '?') + 't=' + Date.now();
+  let done = false;
+  try {
+    const { net } = require('electron');
+    const req = net.request({ url, method: 'GET' });
+    const timer = setTimeout(() => {
+      if (!done) { done = true; try { req.abort(); } catch (e) {} log('update check timeout'); }
+    }, 8000);
+    req.on('response', (res) => {
+      let body = '';
+      res.on('data', (c) => {
+        body += c.toString('utf8');
+        if (body.length > 16384) { try { res.destroy(); } catch (e) {} }
+      });
+      res.on('end', () => {
+        clearTimeout(timer);
+        if (done) return;
+        done = true;
+        try {
+          if (res.statusCode !== 200) { log('update check http=' + res.statusCode); return; }
+          const data = JSON.parse(body);
+          const rv = data.version || '';
+          log('update check remote=' + rv + ' local=' + APP_VERSION);
+          if (rv && compareVersions(rv, APP_VERSION) > 0) {
+            remoteUpdate = {
+              version: rv,
+              note: data.note || '',
+              url: data.url || 'https://hezaixuan.github.io/linghuan-overlay/download.html',
+            };
+            refreshTrayMenu();
+            if (config.notifiedVersion !== rv) {
+              config.notifiedVersion = rv;
+              saveConfigSoon();
+              try {
+                tray.displayBalloon({
+                  title: '灵幻 · 发现新版本 v' + rv,
+                  content: (remoteUpdate.note || '右键托盘查看更新') + '（右键托盘可查看 / 下载）',
+                  icon: path.join(__dirname, 'icon.ico'),
+                });
+                log('update balloon shown for ' + rv);
+              } catch (e) { log('balloon failed: ' + e.message); }
+            }
+          }
+        } catch (e) { log('update parse failed: ' + e.message); }
+      });
+    });
+    req.on('error', (e) => { clearTimeout(timer); if (!done) { done = true; log('update check error: ' + (e && e.message)); } });
+    req.end();
+  } catch (e) { log('update check failed: ' + e.message); }
+}
+
+let trayMenuBuilder = null;
+function refreshTrayMenu() {
+  try { if (tray && trayMenuBuilder) tray.setContextMenu(trayMenuBuilder()); } catch (e) {}
+}
+
 function createTray() {
   try {
     const trayIcon = nativeImage.createFromPath(path.join(__dirname, 'icon.ico')).resize({ width: 16, height: 16 });
     tray = new Tray(trayIcon.isEmpty() ? nativeImage.createFromDataURL('data:image/png;base64,' + TRAY_ICON) : trayIcon);
     tray.setToolTip('灵幻 · 抖音悬浮小窗 · ' + (config.hotkeys.toggle || '未设置') + ' 呼出');
-    const menu = () => Menu.buildFromTemplate([
+    trayMenuBuilder = () => Menu.buildFromTemplate([
+      ...(remoteUpdate ? [
+        { label: '发现新版本 v' + remoteUpdate.version + ' · 点击查看 / 下载', click: () => shell.openExternal(remoteUpdate.url) },
+        { type: 'separator' },
+      ] : []),
       { label: win && win.isVisible() ? '隐藏小窗' : '显示小窗', click: () => (win && win.isVisible() ? hideOverlay() : showOverlay()) },
       { label: '切换鼠标焦点（游戏 ⇄ 小窗）', click: switchFocus },
       { label: muted ? '取消静音' : '静音', click: toggleMute },
       { label: '设置（自定义快捷键）', click: openSettings },
+      { label: '查看更新日志' + (config.seenChangelog !== APP_VERSION ? ' ●' : ''), click: () => openChangelog(false) },
+      { type: 'separator' },
+      { label: '鼠标移出小窗自动收起', type: 'checkbox', checked: !!config.mouseLeaveHide, click: (item) => setMouseLeaveHide(item.checked, 'tray') },
       { type: 'separator' },
       { label: '在浏览器打开抖音', click: () => shell.openExternal(DOUYIN_URL) },
       { label: '关于 · 灵幻', click: () => shell.openExternal('https://github.com/你的用户名/linghuan-douyin-overlay') },
       { label: '退出助手', click: () => app.quit() },
     ]);
-    tray.setContextMenu(menu());
+    refreshTrayMenu();
     tray.on('click', () => (win && win.isVisible() ? hideOverlay() : showOverlay()));
   } catch (e) { log('tray failed: ' + e.message); }
 }
@@ -509,8 +777,21 @@ ipcMain.on('overlay-open-browser', () => shell.openExternal(DOUYIN_URL));
 ipcMain.on('overlay-quit', () => app.quit());
 ipcMain.on('overlay-open-settings', openSettings);
 ipcMain.on('settings-close', () => { if (settingsWin && !settingsWin.isDestroyed()) settingsWin.close(); });
+ipcMain.on('overlay-open-changelog', () => openChangelog(false));
+ipcMain.on('changelog-close', () => { if (changelogWin && !changelogWin.isDestroyed()) changelogWin.close(); });
 
-ipcMain.handle('settings-get', () => ({ hotkeys: { ...config.hotkeys }, followFocus: !!config.followFocus }));
+ipcMain.handle('changelog-get', () => {
+  try {
+    const data = JSON.parse(fs.readFileSync(path.join(__dirname, 'changelog.json'), 'utf8'));
+    return { current: APP_VERSION, releases: data.releases || [] };
+  } catch (e) { log('changelog read failed: ' + e.message); return { current: APP_VERSION, releases: [] }; }
+});
+ipcMain.handle('changelog-seen', (e, version) => {
+  if (version) { config.seenChangelog = version; saveConfigSoon(); refreshTrayMenu(); log('changelog seen=' + version); }
+  return true;
+});
+
+ipcMain.handle('settings-get', () => ({ hotkeys: { ...config.hotkeys }, followFocus: !!config.followFocus, mouseLeaveHide: !!config.mouseLeaveHide, changelogAuto: config.changelogAuto !== false, checkUpdate: config.checkUpdate !== false, version: APP_VERSION, remoteVersion: remoteUpdate ? remoteUpdate.version : null }));
 ipcMain.handle('settings-save', (e, data) => {
   // 兼容旧格式：直接传 hotkeys 对象；新格式：{ hotkeys, followFocus }
   const src = (data && data.hotkeys) ? data.hotkeys : data;
@@ -520,6 +801,7 @@ ipcMain.handle('settings-save', (e, data) => {
     mouse: typeof src.mouse === 'string' ? src.mouse.trim() : '',
   };
   const newFollow = (data && typeof data.followFocus === 'boolean') ? data.followFocus : config.followFocus;
+  const newLeave = (data && typeof data.mouseLeaveHide === 'boolean') ? data.mouseLeaveHide : !!config.mouseLeaveHide;
   const results = registerHotkeys(next);
   if (settingsWin && !settingsWin.isDestroyed()) globalShortcut.unregisterAll();
   if (Object.values(results).some((ok) => !ok)) {
@@ -530,9 +812,14 @@ ipcMain.handle('settings-save', (e, data) => {
   }
   config.hotkeys = next;
   config.followFocus = newFollow;
+  config.mouseLeaveHide = newLeave;
+  config.changelogAuto = (data && typeof data.changelogAuto === 'boolean') ? data.changelogAuto : config.changelogAuto;
+  config.checkUpdate = (data && typeof data.checkUpdate === 'boolean') ? data.checkUpdate : config.checkUpdate;
+  if (!config.checkUpdate) { remoteUpdate = null; config.notifiedVersion = null; }
   saveConfigSoon();
+  refreshTrayMenu();
   if (win && !win.isDestroyed()) { try { win.webContents.send('hotkey-state', next.toggle); } catch (e) {} }
-  log('settings saved: hotkeys=' + JSON.stringify(next) + ' followFocus=' + newFollow);
+  log('settings saved: hotkeys=' + JSON.stringify(next) + ' followFocus=' + newFollow + ' mouseLeaveHide=' + newLeave + ' changelogAuto=' + config.changelogAuto);
   return { ok: true, results };
 });
 

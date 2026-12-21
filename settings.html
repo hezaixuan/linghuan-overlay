@@ -33,13 +33,26 @@
 <h1>悬浮窗快捷键设置</h1>
 <p>点击右侧输入框后按下组合键，至少包含一个 Ctrl / Alt / Shift / Win 修饰键。<br>留空表示禁用该功能；按 Esc 取消当前录入。<br>「切换鼠标焦点」= 按一下焦点到小窗可刷抖音，再按一下回到游戏 / 原界面，一个键来回切。</p>
 <label class="switchrow">
+  <input type="checkbox" id="mouseLeaveHide">
+  <span class="txt"><b>鼠标移出小窗自动收起</b><span>开启：按热键呼出小窗后，鼠标指针<b>自动移到窗口内</b>，可直接操作抖音；鼠标一旦移出小窗范围，小窗<b>立刻收起</b>，焦点同时回到游戏 / 原界面。<br>关闭：鼠标可自由移出小窗，靠热键或「收起」按钮关闭。</span></span>
+</label>
+<label class="switchrow">
   <input type="checkbox" id="followFocus">
   <span class="txt"><b>鼠标跟随窗口打开 / 关闭（推荐开启）</b><span>开启：呼出小窗即可直接刷抖音，收起小窗焦点自动回到游戏 / 原来的界面。<br>关闭：呼出小窗不抢焦点，需按「切换鼠标焦点」键手动切换才能操作小窗。</span></span>
+</label>
+<label class="switchrow">
+  <input type="checkbox" id="changelogAuto">
+  <span class="txt"><b>新版本自动显示更新内容</b><span>开启：更新到新版本后第一次打开，自动弹出更新日志，告诉你这次改了什么（每个版本只弹一次）。<br>关闭：不自动弹，可随时从托盘「查看更新日志」打开。</span></span>
+</label>
+<label class="switchrow">
+  <input type="checkbox" id="checkUpdate">
+  <span class="txt"><b>启动时检查官网是否有新版</b><span>开启：启动后只读一次官网的版本文件（几百字节），有新版时托盘提示并给下载入口。<b>不上传任何数据</b>，读取失败会静默跳过、不影响使用。<br>关闭：完全不联网。</span></span>
 </label>
 <div class="row"><label>显示 / 隐藏小窗</label><div class="key" data-name="toggle"></div></div>
 <div class="row"><label>静音开关</label><div class="key" data-name="mute"></div></div>
 <div class="row"><label>切换鼠标焦点（游戏 ⇄ 小窗）</label><div class="key" data-name="mouse"></div></div>
 <div class="buttons">
+  <button id="openChangelog" style="margin-right:auto">查看更新日志</button>
   <button id="reset">恢复默认</button>
   <button id="cancel">取消</button>
   <button id="save" class="primary">保存</button>
@@ -49,14 +62,20 @@
   <span class="brand" title="作者：灵幻">
     <span class="word"><i>灵</i><i>幻</i></span>
   </span>
-  <span class="meta"><b>反馈邮箱</b> linghuanxinlong@foxmail.com</span>
+  <span class="meta"><b>反馈邮箱</b> linghuanxinlong@foxmail.com<br><span id="ver"></span><span id="newver"></span></span>
 </div>
 <script>
   const fields = Array.from(document.querySelectorAll('.key'));
   const msg = document.getElementById('msg');
   const followEl = document.getElementById('followFocus');
+  const leaveEl = document.getElementById('mouseLeaveHide');
+  const autoEl = document.getElementById('changelogAuto');
+  const updEl = document.getElementById('checkUpdate');
   let values = { toggle: 'Ctrl+Alt+D', mute: 'Ctrl+Alt+M', mouse: 'Ctrl+A' };
   let followFocus = true;
+  let mouseLeaveHide = false;
+  let changelogAuto = true;
+  let checkUpdate = true;
   let capturing = null;
 
   function render() { fields.forEach(f => { f.textContent = values[f.dataset.name] || '（禁用）'; }); }
@@ -112,9 +131,13 @@
   document.getElementById('reset').onclick = () => {
     values = { toggle: 'Ctrl+Alt+D', mute: 'Ctrl+Alt+M', mouse: 'Ctrl+A' };
     followFocus = true; followEl.checked = true;
+    mouseLeaveHide = false; leaveEl.checked = false;
+    changelogAuto = true; autoEl.checked = true;
+    checkUpdate = true; updEl.checked = true;
     render(); setMsg('已恢复默认，点击保存生效', true);
   };
   document.getElementById('cancel').onclick = () => window.settingsApi.close();
+  document.getElementById('openChangelog').onclick = () => window.settingsApi.openChangelog();
   document.getElementById('save').onclick = async () => {
     const dup = new Set();
     const names = Object.keys(values);
@@ -124,7 +147,7 @@
       }
     }
     if (dup.size) { setMsg('这些快捷键重复了：' + Array.from(dup).join('、'), false); return; }
-    const res = await window.settingsApi.save({ hotkeys: values, followFocus: followEl.checked });
+    const res = await window.settingsApi.save({ hotkeys: values, followFocus: followEl.checked, mouseLeaveHide: leaveEl.checked, changelogAuto: autoEl.checked, checkUpdate: updEl.checked });
     if (res.ok) { setMsg('已保存，立即生效', true); setTimeout(() => window.settingsApi.close(), 800); }
     else { setMsg('注册失败（可能已被其它软件占用）：' + Object.keys(res.results).filter(k => !res.results[k]).join('、'), false); }
   };
@@ -133,6 +156,14 @@
     values = { ...values, ...data.hotkeys };
     followFocus = (typeof data.followFocus === 'boolean') ? data.followFocus : true;
     followEl.checked = followFocus;
+    mouseLeaveHide = (typeof data.mouseLeaveHide === 'boolean') ? data.mouseLeaveHide : false;
+    leaveEl.checked = mouseLeaveHide;
+    changelogAuto = (typeof data.changelogAuto === 'boolean') ? data.changelogAuto : true;
+    autoEl.checked = changelogAuto;
+    checkUpdate = (typeof data.checkUpdate === 'boolean') ? data.checkUpdate : true;
+    updEl.checked = checkUpdate;
+    if (data.version) document.getElementById('ver').textContent = '当前版本 v' + data.version;
+    if (data.remoteVersion) document.getElementById('newver').innerHTML = '<br><b style="color:#2a8a4a">官网已发布 v' + data.remoteVersion + '</b>';
     render();
   });
 </script>

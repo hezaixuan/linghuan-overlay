@@ -40,6 +40,24 @@ while ($true) {
     } catch {}
     Write-Line ('FOC|' + $ok)
   }
+  elseif ($line.StartsWith('CURSOR ')) {
+    $ok = 'FAIL'
+    try {
+      $parts = $line.Substring(7).Trim().Split(' ')
+      if ($parts.Length -ge 2) {
+        $x = 0; $y = 0
+        if ([int]::TryParse($parts[0], [ref]$x) -and [int]::TryParse($parts[1], [ref]$y)) {
+          if ([WinApiOverlay]::SetCursorPos($x, $y)) { $ok = 'OK' }
+        }
+      }
+    } catch {}
+    Write-Line ('CUR|' + $ok)
+  }
+  elseif ($line -eq 'MOUSEBTN') {
+    $down = 0
+    try { if (([WinApiOverlay]::GetAsyncKeyState(0x01) -band 0x8000) -ne 0) { $down = 1 } } catch {}
+    Write-Line ('BTN|' + $down)
+  }
   elseif ($line -eq 'FINDGAME') {
     $g = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { ($_.ProcessName -match 'ddnet|qmclient') -and $_.MainWindowHandle -ne 0 })
     if ($g.Count -gt 0) {
