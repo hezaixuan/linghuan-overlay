@@ -20,7 +20,7 @@ try {
   $sc.WorkingDirectory = $dir
   if (Test-Path -LiteralPath $ico) { $sc.IconLocation = "$ico,0" }
   $sc.WindowStyle = 7
-  $sc.Description = '灵幻抖音悬浮窗 · 全局热键 Ctrl+Alt+D'
+  $sc.Description = '灵幻悬浮小窗 · 全局热键 Ctrl+Alt+D'
   $sc.Save()
   Write-Host ''
   Write-Host '  已创建桌面快捷方式：灵幻悬浮窗' -ForegroundColor Green

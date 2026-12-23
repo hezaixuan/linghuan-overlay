@@ -1,14 +1,20 @@
 {
   "name": "ddnet-douyin-overlay",
-  "version": "1.0.5",
-  "description": "灵幻 · 抖音悬浮小窗：随时随地，想刷就刷。任何界面瞬间呼出收回，收起后几乎零延迟回到游戏或原界面",
+  "version": "1.0.6",
+  "description": "灵幻悬浮小窗：随时随地，想刷就刷。任何界面瞬间呼出收回，支持抖音 / B 站 / 自定义网址一键切换、切走保留进度、应用内一键更新",
   "main": "main.js",
   "author": {
     "name": "灵幻",
     "url": "https://github.com/hezaixuan/linghuan-overlay"
   },
   "license": "MIT",
-  "keywords": ["overlay", "douyin", "electron", "悬浮窗", "小工具"],
+  "keywords": [
+    "overlay",
+    "douyin",
+    "electron",
+    "悬浮窗",
+    "小工具"
+  ],
   "scripts": {
     "start": "electron ."
   },

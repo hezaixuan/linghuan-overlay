@@ -67,7 +67,7 @@
   <span class="txt"><b>允许应用内一键更新（便携版）</b><span>开启：发现新版后点「一键更新」，自动下载、校验并替换文件后重启，<b>不用重新下载</b>；登录态、快捷键、常用网页等个人设置全部保留。<br>源码版不自动覆盖，以免还原你自己改过的代码，请手动下载新版。</span></span>
 </label>
 <div class="sites">
-  <div class="sites-head"><b>常用网页（小窗顶栏 / 托盘可随时切换）</b><span>默认带抖音和 B 站；添加网址后点「保存」，即可在小窗里一键切换。切换时原页面后台暂停保留、不刷新，切回从暂停处续播；最多保留 3 个最近访问的网页，其余自动释放，不影响打游戏性能。各网站登录态按域名分别保存在本机。</span></div>
+  <div class="sites-head"><b>常用网页（小窗顶栏 / 托盘可随时切换）</b><span>默认自带抖音、B 站和 age动漫；添加网址后点「保存」，即可在小窗里一键切换。切换时原页面后台暂停保留、不刷新，切回从暂停处续播；最多保留 3 个最近访问的网页，其余自动释放，不影响打游戏性能。各网站登录态按域名分别保存在本机。</span></div>
   <div class="site-list" id="siteList"></div>
   <div class="site-add">
     <input id="siteName" placeholder="名称（可留空）" maxlength="20">
@@ -110,7 +110,7 @@
   let checkUpdate = true;
   let autoUpdate = true;
   let capturing = null;
-  const DEFAULT_SITES = [{ name: '抖音', url: 'https://www.douyin.com/' }, { name: '哔哩哔哩', url: 'https://www.bilibili.com/' }];
+  const DEFAULT_SITES = [{ name: '抖音', url: 'https://www.douyin.com/' }, { name: '哔哩哔哩', url: 'https://www.bilibili.com/' }, { name: 'age动漫', url: 'https://m.agedm.io/#/' }];
   let sites = DEFAULT_SITES.map(s => ({ ...s }));
   let currentSite = DEFAULT_SITES[0].url;
   const siteList = document.getElementById('siteList');

@@ -17,9 +17,11 @@ process.on('uncaughtException', (err) => {
 });
 
 const DOUYIN_URL = 'https://www.douyin.com/';
+const AGEDM_URL = 'https://m.agedm.io/#/';
 const DEFAULT_SITES = [
   { name: '抖音', url: DOUYIN_URL },
   { name: '哔哩哔哩', url: 'https://www.bilibili.com/' },
+  { name: 'age动漫', url: AGEDM_URL },
 ];
 const BAR_H = 36;
 const TRAY_ICON = 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAALElEQVR4nGNgGDRAQlLhPymYdga8d3HBi4kyAJet9DNgGHhhYMNg4FLigAEAne/kDWQwQ5wAAAAASUVORK5CYII=';
@@ -109,6 +111,17 @@ function saveConfigSoon() {
       fs.writeFileSync(cfgPath, JSON.stringify(config));
     } catch (e) { log('saveConfig failed: ' + e.message); }
   }, 400);
+}
+
+// 新增的内置站点对老用户补一次（只补一次，之后用户删除不再自动加回）
+if (!Array.isArray(config.builtinMerged)) config.builtinMerged = ['douyin', 'bilibili'];
+if (!config.builtinMerged.includes('agedm')) {
+  const au = normalizeSiteUrl(AGEDM_URL);
+  if (au && config.sites.length < 30 && !config.sites.some((s) => s.url === au)) {
+    config.sites.push({ name: 'age动漫', url: au });
+  }
+  config.builtinMerged.push('agedm');
+  saveConfigSoon();
 }
 
 let win = null;
@@ -629,7 +642,7 @@ function switchSite(rawUrl) {
   saveConfigSoon();
   broadcastSiteState();
   refreshTrayMenu();
-  try { tray.setToolTip('灵幻 · ' + currentSiteName(u) + '悬浮小窗 · ' + (config.hotkeys.toggle || '未设置') + ' 呼出'); } catch (e) {}
+  try { tray.setToolTip('灵幻悬浮小窗 · 当前 ' + currentSiteName(u) + ' · ' + (config.hotkeys.toggle || '未设置') + ' 呼出'); } catch (e) {}
   log('site switch -> ' + u + ' (cached=' + views.size + ')');
   return true;
 }
@@ -942,7 +955,7 @@ function applyUpdate(zipPath) {
   try { childPids = app.getAppMetrics().map((m) => m.pid).filter((p) => p && p !== process.pid).join(','); } catch (e) {}
   const args = [updaterPath,
     '--zip', zipPath, '--target', target, '--exe', exe, '--pid', String(process.pid), '--pids', childPids,
-    '--sha', remoteUpdate.asset.sha256, '--log', updLog, '--prefix', '灵幻抖音悬浮窗-便携版/'];
+    '--sha', remoteUpdate.asset.sha256, '--log', updLog, '--prefix', '灵幻抖音悬浮窗-便携版/']; // 压缩包内顶层目录名：为兼容已发布的 v1.0.5 更新器暂沿用旧名
   try { fs.appendFileSync(updLog, '[' + new Date().toISOString() + '] spawned pid=' + process.pid + ' updater=' + updaterPath + '\n'); } catch (e) {}
   const child = spawn(process.execPath, args, { detached: true, stdio: 'ignore', env, windowsHide: true });
   child.unref();
@@ -1040,7 +1053,7 @@ function createTray() {
   try {
     const trayIcon = nativeImage.createFromPath(path.join(__dirname, 'icon.ico')).resize({ width: 16, height: 16 });
     tray = new Tray(trayIcon.isEmpty() ? nativeImage.createFromDataURL('data:image/png;base64,' + TRAY_ICON) : trayIcon);
-    tray.setToolTip('灵幻 · ' + currentSiteName() + '悬浮小窗 · ' + (config.hotkeys.toggle || '未设置') + ' 呼出');
+    tray.setToolTip('灵幻悬浮小窗 · 当前 ' + currentSiteName() + ' · ' + (config.hotkeys.toggle || '未设置') + ' 呼出');
     trayMenuBuilder = () => Menu.buildFromTemplate([
       ...(remoteUpdate ? [
         ...(canAutoUpdate() ? [{ label: '一键更新到 v' + remoteUpdate.version + '（不用重新下载）', click: () => startUpdate() }] : []),
