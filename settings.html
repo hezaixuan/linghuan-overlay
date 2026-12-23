@@ -60,7 +60,11 @@
 </label>
 <label class="switchrow">
   <input type="checkbox" id="checkUpdate">
-  <span class="txt"><b>启动时检查官网是否有新版</b><span>开启：启动后只读一次官网的版本文件（几百字节），有新版时托盘提示并给下载入口。<b>不上传任何数据</b>，读取失败会静默跳过、不影响使用。<br>关闭：完全不联网。</span></span>
+  <span class="txt"><b>启动时检查官网是否有新版</b><span>开启：启动后只读一次官网的版本文件（几百字节），有新版时托盘提示并给更新入口。<b>不上传任何数据</b>，读取失败会静默跳过、不影响使用。<br>关闭：完全不联网。</span></span>
+</label>
+<label class="switchrow">
+  <input type="checkbox" id="autoUpdate">
+  <span class="txt"><b>允许应用内一键更新（便携版）</b><span>开启：发现新版后点「一键更新」，自动下载、校验并替换文件后重启，<b>不用重新下载</b>；登录态、快捷键、常用网页等个人设置全部保留。<br>源码版不自动覆盖，以免还原你自己改过的代码，请手动下载新版。</span></span>
 </label>
 <div class="sites">
   <div class="sites-head"><b>常用网页（小窗顶栏 / 托盘可随时切换）</b><span>默认带抖音和 B 站；添加网址后点「保存」，即可在小窗里一键切换。切换时原页面后台暂停保留、不刷新，切回从暂停处续播；最多保留 3 个最近访问的网页，其余自动释放，不影响打游戏性能。各网站登录态按域名分别保存在本机。</span></div>
@@ -77,6 +81,8 @@
 <div class="row"><label>切换鼠标焦点（游戏 ⇄ 小窗）</label><div class="key" data-name="mouse"></div></div>
 <div class="buttons">
   <button id="openChangelog" style="margin-right:auto">查看更新日志</button>
+  <button id="doUpdate" type="button" class="primary" hidden>一键更新</button>
+  <button id="refreshUpdate" type="button">检查更新</button>
   <button id="reset">恢复默认</button>
   <button id="cancel">取消</button>
   <button id="save" class="primary">保存</button>
@@ -95,11 +101,14 @@
   const leaveEl = document.getElementById('mouseLeaveHide');
   const autoEl = document.getElementById('changelogAuto');
   const updEl = document.getElementById('checkUpdate');
+  const autoUpdEl = document.getElementById('autoUpdate');
+  const doUpdateBtn = document.getElementById('doUpdate');
   let values = { toggle: 'Ctrl+Alt+D', mute: 'Ctrl+Alt+M', mouse: 'Ctrl+A' };
   let followFocus = true;
   let mouseLeaveHide = false;
   let changelogAuto = true;
   let checkUpdate = true;
+  let autoUpdate = true;
   let capturing = null;
   const DEFAULT_SITES = [{ name: '抖音', url: 'https://www.douyin.com/' }, { name: '哔哩哔哩', url: 'https://www.bilibili.com/' }];
   let sites = DEFAULT_SITES.map(s => ({ ...s }));
@@ -218,12 +227,26 @@
     mouseLeaveHide = false; leaveEl.checked = false;
     changelogAuto = true; autoEl.checked = true;
     checkUpdate = true; updEl.checked = true;
+    autoUpdate = true; autoUpdEl.checked = true;
     sites = DEFAULT_SITES.map(s => ({ ...s }));
     currentSite = DEFAULT_SITES[0].url;
     renderSites(); render(); setMsg('已恢复默认，点击保存生效', true);
   };
   document.getElementById('cancel').onclick = () => window.settingsApi.close();
   document.getElementById('openChangelog').onclick = () => window.settingsApi.openChangelog();
+  document.getElementById('refreshUpdate').onclick = () => { window.settingsApi.checkUpdate(); setMsg('已向官网检查新版，请稍候…', true); };
+  doUpdateBtn.onclick = () => { window.settingsApi.startUpdate(); setMsg('已开始更新，看弹出的更新日志窗口可查看进度', true); };
+  function renderUpdateState(st) {
+    if (!st || st.phase === 'idle') return;
+    doUpdateBtn.hidden = !(st.version && (st.phase === 'available' || st.phase === 'error'));
+    if (st.phase === 'downloading' || st.phase === 'installing') {
+      doUpdateBtn.hidden = true;
+      setMsg(st.message || '正在更新…', true);
+    } else if (st.phase === 'error') {
+      setMsg(st.message || '更新失败', false);
+    }
+  }
+  window.settingsApi.onUpdateState(renderUpdateState);
   document.getElementById('save').onclick = async () => {
     const dup = new Set();
     const names = Object.keys(values);
@@ -233,7 +256,7 @@
       }
     }
     if (dup.size) { setMsg('这些快捷键重复了：' + Array.from(dup).join('、'), false); return; }
-    const res = await window.settingsApi.save({ hotkeys: values, followFocus: followEl.checked, mouseLeaveHide: leaveEl.checked, changelogAuto: autoEl.checked, checkUpdate: updEl.checked, sites, currentSite });
+    const res = await window.settingsApi.save({ hotkeys: values, followFocus: followEl.checked, mouseLeaveHide: leaveEl.checked, changelogAuto: autoEl.checked, checkUpdate: updEl.checked, autoUpdate: autoUpdEl.checked, sites, currentSite });
     if (res.ok) { setMsg('已保存，立即生效', true); setTimeout(() => window.settingsApi.close(), 800); }
     else { setMsg('注册失败（可能已被其它软件占用）：' + Object.keys(res.results).filter(k => !res.results[k]).join('、'), false); }
   };
@@ -248,6 +271,12 @@
     autoEl.checked = changelogAuto;
     checkUpdate = (typeof data.checkUpdate === 'boolean') ? data.checkUpdate : true;
     updEl.checked = checkUpdate;
+    autoUpdate = (typeof data.autoUpdate === 'boolean') ? data.autoUpdate : true;
+    autoUpdEl.checked = autoUpdate;
+    if (data.isSourceBuild) {
+      autoUpdEl.checked = false; autoUpdEl.disabled = true;
+      autoUpdEl.parentNode.querySelector('.txt').innerHTML = '<b>源码版不支持自动覆盖</b><span>为避免还原你自己改过的代码，源码版请从官网 / GitHub 手动下载新版；便携版可使用应用内一键更新。</span>';
+    }
     if (Array.isArray(data.sites) && data.sites.length) {
       sites = data.sites.map(s => ({ name: s.name, url: s.url }));
       currentSite = data.currentSite || sites[0].url;
@@ -255,6 +284,8 @@
     renderSites();
     if (data.version) document.getElementById('ver').textContent = '当前版本 v' + data.version;
     if (data.remoteVersion) document.getElementById('newver').innerHTML = '<br><b style="color:#2a8a4a">官网已发布 v' + data.remoteVersion + '</b>';
+    doUpdateBtn.hidden = !(data.remoteVersion && data.canAutoUpdate);
+    if (data.updateState) renderUpdateState(data.updateState);
     render();
   });
 </script>

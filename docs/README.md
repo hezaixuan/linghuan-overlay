@@ -42,14 +42,14 @@ linghuan-site/
 `version.json` 供应用启动时**只读**访问（`https://hezaixuan.github.io/linghuan-overlay/version.json`）：
 
 ```json
-{ "version": "1.0.4", "note": "左上角切换抖音 / B站 / 自定义网址 · 切换保留视频进度", "url": "https://hezaixuan.github.io/linghuan-overlay/download.html" }
+{ "version": "1.0.5", "note": "便携版应用内一键更新 · 不用再手动下载", "url": "https://hezaixuan.github.io/linghuan-overlay/download.html", "portable": { "name": "LingHuan-Overlay-Portable.zip", "size": 164381334, "sha256": "<发布时填实际值>", "urls": ["https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.5/LingHuan-Overlay-Portable.zip", "https://github.cnxiaobai.com/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.5/LingHuan-Overlay-Portable.zip"] } }
 ```
 
 应用用 `version` 和本地 `package.json` 比较，更高则在托盘气泡提醒一次、设置页显示「官网已发布 vX」并给出 `url` 入口；`note` 用于气泡摘要。检查带时间戳参数绕缓存、8 秒超时、失败静默，不上传任何数据，设置里可关闭。**每次发版必须同步更新这个文件**，否则旧版用户看不到新版提示。
 
 ## 下载链接与 Release 资源名
 
-`download.html` 里两个按钮指向**当前版本 tag 的固定英文资源名**（`releases/download/v1.0.4/...`），并列出 5 条加速线路：
+`download.html` 里两个按钮指向**当前版本 tag 的固定英文资源名**（`releases/download/v1.0.5/...`），并列出 5 条加速线路：
 
 | 页面按钮 | Release 附件名（必须一致） | 对应本地文件 |
 |---|---|---|
@@ -58,7 +58,7 @@ linghuan-site/
 
 便携版超过 GitHub 仓库单文件 100 MB 限制，**只能作为 Release 附件上传**，不能直接提交进仓库。
 
-> **为什么用固定 tag 而不是 `releases/latest/download/...`**：加速线路按完整 URL 缓存文件（实测带 `?v=` 查询串也会命中旧缓存），用 `latest` 时新版发布后线路可能还会继续发旧文件。每次发版把页面上的 tag（版本胶囊和 12 个链接里的 `v1.0.4`）换成新 tag 即可，同时让线路缓存自然失效。
+> **为什么用固定 tag 而不是 `releases/latest/download/...`**：加速线路按完整 URL 缓存文件（实测带 `?v=` 查询串也会命中旧缓存），用 `latest` 时新版发布后线路可能还会继续发旧文件。每次发版把页面上的 tag（版本胶囊和 12 个链接里的 `v1.0.5`）换成新 tag 即可，同时让线路缓存自然失效。
 >
 > **发版步骤**：① 改 `package.json` 版本号、README / `changelog.json` 更新记录 ② 重打便携版/源码版 zip ③ 建新 Release（tag `vX.Y.Z`，附件名不变）并上传两个 zip ④ 改 `download.html` 的版本胶囊 + 所有 `vX.Y.Z` 链接 ⑤ 更新 `version.json` 的版本号与说明（供旧版用户检查新版）⑥ 同步到仓库 `docs/`（含 `stats.html`、`README.md`）并推送。
 

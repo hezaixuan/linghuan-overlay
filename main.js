@@ -2,6 +2,7 @@ const { app, BrowserWindow, globalShortcut, Tray, Menu, WebContentsView, nativeI
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const crypto = require('crypto');
 const { spawn } = require('child_process');
 // 音频输出改为浏览器主进程内处理：本机独立音频服务进程会反复崩溃（exit_code=5）导致
 // 声音断续、视频卡在缓冲、游戏跟着掉帧；保留 Electron 自带的 disable-features 项再追加
@@ -35,6 +36,7 @@ const defaults = {
   changelogAuto: true,   // 检测到新版本时自动弹出更新日志
   seenChangelog: null,   // 已读更新日志的版本号（来自 package.json version）
   checkUpdate: true,     // 启动时只读官网版本文件，检查是否有新版本（不上传任何数据）
+  autoUpdate: true,      // 发现新版后允许应用内一键更新（仅便携版；源码版不改用户代码）
   updateUrl: '',         // 版本文件地址，留空用内置官网地址（便于临时指向本地测试）
   notifiedVersion: null, // 已提示过的新版本，避免重复气泡
   sites: DEFAULT_SITES.map((s) => ({ ...s })), // 悬浮小窗可切换的网页列表
@@ -82,10 +84,17 @@ if (!config.sizeMigrated) { config.width = defaults.width; config.height = defau
 // ---- 版本 & 更新日志 ----
 const APP_VERSION = (() => { try { return require('./package.json').version || '0.0.0'; } catch (e) { return '0.0.0'; } })();
 const DEFAULT_UPDATE_URL = 'https://hezaixuan.github.io/linghuan-overlay/version.json';
-let remoteUpdate = null; // { version, note, url } 官网检测到的新版本
+let remoteUpdate = null; // { version, note, url, asset } 官网检测到的新版本
+const IS_SOURCE_BUILD = !fs.existsSync(path.join(__dirname, 'node_modules'));
 config.changelogAuto = config.changelogAuto !== false;
 config.checkUpdate = config.checkUpdate !== false;
+config.autoUpdate = config.autoUpdate !== false;
 if (config.seenChangelog === undefined) config.seenChangelog = null;
+let updating = false;
+let updateState = { phase: 'idle', percent: 0, message: '' };
+
+// 覆盖更新器是独立的 updater.js，随程序一起更新；运行时以 ELECTRON_RUN_AS_NODE=1
+// 脱离主进程启动：等旧进程退出 -> 校验 zip -> 解压覆盖 -> 重启，个人配置始终留在 userData
 
 function log(msg) {
   try { fs.appendFileSync(logPath, `[${new Date().toISOString()}] ${msg}\n`); } catch (e) {}
@@ -348,7 +357,7 @@ function openSettings() {
   if (settingsWin && !settingsWin.isDestroyed()) { settingsWin.focus(); return; }
   // 先隐藏创建，等内容真正渲染完成（ready-to-show）再显示，避免出现白屏空窗口
   settingsWin = new BrowserWindow({
-    width: 460, height: 920, resizable: false, minimizable: false,
+    width: 460, height: 985, resizable: false, minimizable: false,
     show: false,
     backgroundColor: '#f6f7f9',
     alwaysOnTop: true,
@@ -443,7 +452,7 @@ function openChangelog(auto) {
     log('changelog render-gone: ' + JSON.stringify(d));
     if (changelogWin && !changelogWin.isDestroyed()) setTimeout(() => { try { changelogWin.reload(); } catch (err) {} }, 300);
   });
-  wc.on('did-finish-load', () => reveal('did-finish-load'));
+  wc.on('did-finish-load', () => { reveal('did-finish-load'); try { wc.send('update-state', updateState); } catch (e) {} });
   changelogWin.once('ready-to-show', () => reveal('ready-to-show'));
   const fallbackTimer = setTimeout(() => reveal('fallback'), 1000);
   changelogWin.loadFile(path.join(__dirname, 'changelog.html')).catch((e) => log('changelog load error: ' + e.message));
@@ -819,6 +828,153 @@ function compareVersions(a, b) {
   return 0;
 }
 
+function setUpdateState(patch) {
+  updateState = { ...updateState, ...patch };
+  for (const w of [changelogWin, settingsWin]) {
+    try { if (w && !w.isDestroyed()) w.webContents.send('update-state', updateState); } catch (e) {}
+  }
+}
+function canAutoUpdate() {
+  return !IS_SOURCE_BUILD && !!config.autoUpdate && !!(remoteUpdate && remoteUpdate.asset);
+}
+function normalizeAsset(a) {
+  if (!a || typeof a !== 'object') return null;
+  const sha = String(a.sha256 || '').trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(sha)) return null;
+  const urls = (Array.isArray(a.urls) ? a.urls : []).filter((u) => /^https?:\/\//i.test(String(u))).slice(0, 8);
+  if (!urls.length) return null;
+  return { name: String(a.name || 'LingHuan-Overlay-Portable.zip'), size: Number(a.size) || 0, sha256: sha, urls };
+}
+
+// 流式下载单个线路：边下边写临时文件并算 sha256，支持超时 / 断流 / 背压
+function downloadFrom(url, dest, onProgress) {
+  return new Promise((resolve, reject) => {
+    let req;
+    try { req = require('electron').net.request({ url, method: 'GET' }); }
+    catch (e) { return reject(e); }
+    req.setHeader('User-Agent', UA);
+    let settled = false, out = null, received = 0, total = 0;
+    const hash = crypto.createHash('sha256');
+    const totalTimer = setTimeout(() => finish(new Error('下载超时')), 240000);
+    let idleTimer = null;
+    const resetIdle = () => {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => finish(new Error('连接长时间无响应')), 30000);
+    };
+    function finish(err, digest) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(totalTimer); clearTimeout(idleTimer);
+      try { req.abort(); } catch (e) {}
+      if (out) { try { out.destroy(); } catch (e) {} }
+      if (err) reject(err); else resolve({ digest, received, total });
+    }
+    req.on('response', (res) => {
+      if (res.statusCode !== 200) return finish(new Error('HTTP ' + res.statusCode));
+      const cl = Number(res.headers['content-length'] || 0);
+      if (cl && (cl < 1024 || cl > 600 * 1024 * 1024)) return finish(new Error('文件大小异常'));
+      total = cl;
+      out = fs.createWriteStream(dest);
+      out.on('error', (e) => finish(e));
+      out.on('drain', () => { try { res.resume(); } catch (e) {} });
+      res.on('data', (chunk) => {
+        received += chunk.length;
+        hash.update(chunk);
+        if (out && !out.write(chunk)) { try { res.pause(); } catch (e) {} }
+        resetIdle();
+        onProgress(received, total);
+      });
+      res.on('end', () => {
+        if (!out) return finish(new Error('数据流为空'));
+        out.end(() => {
+          if (settled) return;
+          finish(null, hash.digest('hex'));
+        });
+      });
+      res.on('error', (e) => finish(e));
+      resetIdle();
+    });
+    req.on('error', (e) => finish(e));
+    req.end();
+  });
+}
+
+async function downloadUpdate(asset) {
+  const tmpDir = path.join(os.tmpdir(), 'linghuan-update');
+  fs.mkdirSync(tmpDir, { recursive: true });
+  const dest = path.join(tmpDir, 'update-' + remoteUpdate.version + '.zip');
+  let lastEmit = 0;
+  for (let i = 0; i < asset.urls.length; i++) {
+    const url = asset.urls[i];
+    try {
+      log('update download line ' + (i + 1) + ': ' + url);
+      setUpdateState({ phase: 'downloading', percent: 0, message: '正在下载 v' + remoteUpdate.version + '（线路 ' + (i + 1) + '/' + asset.urls.length + '）…' });
+      const r = await downloadFrom(url, dest, (received, total) => {
+        const now = Date.now();
+        if (now - lastEmit < 200 && received < total) return;
+        lastEmit = now;
+        const pct = total ? Math.min(99, Math.floor(received * 100 / total)) : 0;
+        setUpdateState({ percent: pct, message: total
+          ? '正在下载 v' + remoteUpdate.version + ' · ' + (received / 1048576).toFixed(1) + ' / ' + (total / 1048576).toFixed(1) + ' MB（线路 ' + (i + 1) + '）'
+          : '正在下载 v' + remoteUpdate.version + ' · 已接收 ' + (received / 1048576).toFixed(1) + ' MB（线路 ' + (i + 1) + '）' });
+      });
+      if (r.digest.toLowerCase() !== asset.sha256.toLowerCase()) {
+        throw new Error('校验码不一致，已丢弃下载文件');
+      }
+      log('update downloaded bytes=' + r.received + ' sha256=' + r.digest);
+      return dest;
+    } catch (e) {
+      log('update line ' + (i + 1) + ' failed: ' + (e && e.message));
+      try { fs.unlinkSync(dest); } catch (err) {}
+    }
+  }
+  throw new Error('所有下载线路均未成功，请检查网络或去官网手动下载');
+}
+
+function applyUpdate(zipPath) {
+  const target = process.env.LH_UPDATE_TARGET || __dirname;
+  const exe = path.join(target, 'node_modules', 'electron', 'dist', 'electron.exe');
+  if (!fs.existsSync(exe)) throw new Error('找不到新版主程序，已取消覆盖');
+  const updaterPath = path.join(__dirname, 'updater.js');
+  const updLog = path.join(app.getPath('userData'), 'overlay-update.log');
+  const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
+  let childPids = '';
+  try { childPids = app.getAppMetrics().map((m) => m.pid).filter((p) => p && p !== process.pid).join(','); } catch (e) {}
+  const args = [updaterPath,
+    '--zip', zipPath, '--target', target, '--exe', exe, '--pid', String(process.pid), '--pids', childPids,
+    '--sha', remoteUpdate.asset.sha256, '--log', updLog, '--prefix', '灵幻抖音悬浮窗-便携版/'];
+  try { fs.appendFileSync(updLog, '[' + new Date().toISOString() + '] spawned pid=' + process.pid + ' updater=' + updaterPath + '\n'); } catch (e) {}
+  const child = spawn(process.execPath, args, { detached: true, stdio: 'ignore', env, windowsHide: true });
+  child.unref();
+  setUpdateState({ phase: 'installing', percent: 100, message: '下载校验完成，正在替换文件并自动重启…' });
+  log('updater spawned pid=' + child.pid + ' target=' + target);
+  setTimeout(() => app.quit(), 700);
+}
+
+async function startUpdate() {
+  if (updating) return;
+  if (!remoteUpdate) { log('update requested but no remote info'); checkUpdate(); return; }
+  if (!canAutoUpdate()) {
+    setUpdateState({ phase: 'manual', message: IS_SOURCE_BUILD ? '源码版不自动覆盖，以免改动被还原，已打开下载页' : '已打开下载页，请手动下载新版' });
+    shell.openExternal(remoteUpdate.url);
+    return;
+  }
+  updating = true;
+  if (!changelogWin || changelogWin.isDestroyed()) openChangelog(false);
+  try {
+    const zipPath = await downloadUpdate(remoteUpdate.asset);
+    applyUpdate(zipPath);
+  } catch (e) {
+    updating = false;
+    const msg = (e && e.message) || '更新失败';
+    log('update failed: ' + msg);
+    setUpdateState({ phase: 'error', percent: 0, message: msg });
+    try {
+      tray.displayBalloon({ title: '灵幻 · 更新未完成', content: msg + '（右键托盘可重试或打开官网）', icon: path.join(__dirname, 'icon.ico') });
+    } catch (err) {}
+  }
+}
+
 function checkUpdate() {
   if (!config.checkUpdate) { log('update check disabled'); return; }
   const base = config.updateUrl || DEFAULT_UPDATE_URL;
@@ -844,21 +1000,23 @@ function checkUpdate() {
           if (res.statusCode !== 200) { log('update check http=' + res.statusCode); return; }
           const data = JSON.parse(body);
           const rv = data.version || '';
-          log('update check remote=' + rv + ' local=' + APP_VERSION);
+          log('update check remote=' + rv + ' local=' + APP_VERSION + ' sourceBuild=' + IS_SOURCE_BUILD);
           if (rv && compareVersions(rv, APP_VERSION) > 0) {
             remoteUpdate = {
               version: rv,
               note: data.note || '',
               url: data.url || 'https://hezaixuan.github.io/linghuan-overlay/download.html',
+              asset: normalizeAsset(data.portable),
             };
             refreshTrayMenu();
+            setUpdateState({ phase: 'available', version: rv, note: remoteUpdate.note, percent: 0, message: '' });
             if (config.notifiedVersion !== rv) {
               config.notifiedVersion = rv;
               saveConfigSoon();
               try {
                 tray.displayBalloon({
                   title: '灵幻 · 发现新版本 v' + rv,
-                  content: (remoteUpdate.note || '右键托盘查看更新') + '（右键托盘可查看 / 下载）',
+                  content: (remoteUpdate.note || '右键托盘查看更新') + (canAutoUpdate() ? '（右键托盘可一键更新）' : '（右键托盘打开下载页）'),
                   icon: path.join(__dirname, 'icon.ico'),
                 });
                 log('update balloon shown for ' + rv);
@@ -885,7 +1043,8 @@ function createTray() {
     tray.setToolTip('灵幻 · ' + currentSiteName() + '悬浮小窗 · ' + (config.hotkeys.toggle || '未设置') + ' 呼出');
     trayMenuBuilder = () => Menu.buildFromTemplate([
       ...(remoteUpdate ? [
-        { label: '发现新版本 v' + remoteUpdate.version + ' · 点击查看 / 下载', click: () => shell.openExternal(remoteUpdate.url) },
+        ...(canAutoUpdate() ? [{ label: '一键更新到 v' + remoteUpdate.version + '（不用重新下载）', click: () => startUpdate() }] : []),
+        { label: '发现新版本 v' + remoteUpdate.version + ' · 打开下载页', click: () => shell.openExternal(remoteUpdate.url) },
         { type: 'separator' },
       ] : []),
       { label: win && win.isVisible() ? '隐藏小窗' : '显示小窗', click: () => (win && win.isVisible() ? hideOverlay() : showOverlay()) },
@@ -929,12 +1088,15 @@ ipcMain.on('overlay-open-settings', openSettings);
 ipcMain.on('settings-close', () => { if (settingsWin && !settingsWin.isDestroyed()) settingsWin.close(); });
 ipcMain.on('overlay-open-changelog', () => openChangelog(false));
 ipcMain.on('changelog-close', () => { if (changelogWin && !changelogWin.isDestroyed()) changelogWin.close(); });
+ipcMain.on('update-start', () => startUpdate());
+ipcMain.on('update-check', () => checkUpdate());
+ipcMain.on('update-open-page', () => shell.openExternal(remoteUpdate ? remoteUpdate.url : 'https://hezaixuan.github.io/linghuan-overlay/download.html'));
 
 ipcMain.handle('changelog-get', () => {
   try {
     const data = JSON.parse(fs.readFileSync(path.join(__dirname, 'changelog.json'), 'utf8'));
-    return { current: APP_VERSION, releases: data.releases || [] };
-  } catch (e) { log('changelog read failed: ' + e.message); return { current: APP_VERSION, releases: [] }; }
+    return { current: APP_VERSION, releases: data.releases || [], canAutoUpdate: canAutoUpdate(), updateState: { ...updateState } };
+  } catch (e) { log('changelog read failed: ' + e.message); return { current: APP_VERSION, releases: [], canAutoUpdate: false, updateState: { ...updateState } }; }
 });
 ipcMain.handle('changelog-seen', (e, version) => {
   if (version) { config.seenChangelog = version; saveConfigSoon(); refreshTrayMenu(); log('changelog seen=' + version); }
@@ -944,8 +1106,10 @@ ipcMain.handle('changelog-seen', (e, version) => {
 ipcMain.handle('settings-get', () => ({
   hotkeys: { ...config.hotkeys }, followFocus: !!config.followFocus, mouseLeaveHide: !!config.mouseLeaveHide,
   changelogAuto: config.changelogAuto !== false, checkUpdate: config.checkUpdate !== false,
+  autoUpdate: config.autoUpdate !== false, canAutoUpdate: canAutoUpdate(), isSourceBuild: IS_SOURCE_BUILD,
   sites: config.sites.map((s) => ({ ...s })), currentSite: config.currentSite,
   version: APP_VERSION, remoteVersion: remoteUpdate ? remoteUpdate.version : null,
+  updateState: { ...updateState },
 }));
 ipcMain.handle('settings-save', (e, data) => {
   // 兼容旧格式：直接传 hotkeys 对象；新格式：{ hotkeys, followFocus }
@@ -970,7 +1134,9 @@ ipcMain.handle('settings-save', (e, data) => {
   config.mouseLeaveHide = newLeave;
   config.changelogAuto = (data && typeof data.changelogAuto === 'boolean') ? data.changelogAuto : config.changelogAuto;
   config.checkUpdate = (data && typeof data.checkUpdate === 'boolean') ? data.checkUpdate : config.checkUpdate;
-  if (!config.checkUpdate) { remoteUpdate = null; config.notifiedVersion = null; }
+  config.autoUpdate = (data && typeof data.autoUpdate === 'boolean') ? data.autoUpdate : config.autoUpdate;
+  if (!config.checkUpdate) { remoteUpdate = null; config.notifiedVersion = null; setUpdateState({ phase: 'idle', percent: 0, message: '' }); }
+  refreshTrayMenu();
   if (data && Array.isArray(data.sites)) {
     config.sites = sanitizeSites(data.sites);
     const wanted = normalizeSiteUrl(data.currentSite);

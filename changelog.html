@@ -17,7 +17,7 @@
   .cur b { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 10px; background: #eef3fb; color: #2f6fd0; font-weight: 600; }
   h1 { margin: 12px 0 3px; font-size: 17px; font-weight: 600; }
   .sub { margin: 0; font-size: 12px; color: #888; }
-  .list { padding: 6px 20px 4px; max-height: 430px; overflow: auto; }
+  .list { padding: 6px 20px 4px; max-height: 360px; overflow: auto; }
   .rel { padding: 14px 0 12px; border-bottom: 1px solid #e9ebf0; }
   .rel:last-child { border-bottom: none; }
   .relhead { display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; }
@@ -31,6 +31,21 @@
   .t-new { color: #2a8a4a; background: #eaf7ef; }
   .t-improve { color: #2f6fd0; background: #eef3fb; }
   .t-fix { color: #c4761a; background: #fdf3e6; }
+  .update-panel { margin: 0 20px 12px; padding: 12px 14px; border: 1px solid #cfe0fb; border-radius: 8px; background: #f2f7ff; }
+  .update-panel[hidden] { display: none; }
+  .up-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .up-head b { font-size: 13px; color: #2f6fd0; }
+  .up-head span { font-size: 11px; color: #666; }
+  .up-msg { margin-top: 6px; font-size: 11px; color: #555; line-height: 1.5; }
+  .up-msg.err { color: #c33; }
+  .up-bar { display: none; height: 6px; margin-top: 8px; border-radius: 3px; background: #dce7f8; overflow: hidden; }
+  .up-bar.show { display: block; }
+  .up-bar div { height: 100%; width: 0; border-radius: 3px; background: #2f6fd0; transition: width 0.2s linear; }
+  .up-actions { display: flex; gap: 8px; margin-top: 10px; }
+  .up-actions button { padding: 6px 14px; font-size: 12px; }
+  .up-actions button.ghost { background: #fff; color: #2f6fd0; }
+  .up-actions button.ghost:hover { background: #eaf2ff; }
+  .up-actions button:disabled { opacity: 0.55; cursor: default; }
   .foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 20px; background: #fff; border-top: 1px solid #e6e8ee; }
   .meta { font-size: 11px; color: #9a9daa; line-height: 1.5; user-select: text; }
   button { padding: 8px 22px; border: 1px solid #2f6fd0; border-radius: 6px; background: #2f6fd0; color: #fff; font-size: 13px; cursor: pointer; }
@@ -47,6 +62,15 @@
   <p class="sub" id="sub">每次更新做了什么，都记在这里</p>
 </div>
 <div class="list" id="list"></div>
+<div class="update-panel" id="updatePanel" hidden>
+  <div class="up-head"><b id="upTitle"></b><span id="upNote"></span></div>
+  <div class="up-msg" id="upMsg"></div>
+  <div class="up-bar" id="upBar"><div id="upFill"></div></div>
+  <div class="up-actions">
+    <button id="upBtn" type="button"></button>
+    <button id="upSiteBtn" class="ghost" type="button">打开下载页</button>
+  </div>
+</div>
 <div class="foot">
   <span class="meta"><b>反馈邮箱</b> linghuanxinlong@foxmail.com</span>
   <button id="ok">知道了</button>
@@ -75,7 +99,53 @@
     }).join('');
   }
 
-  window.changelogApi.get().then(render).catch(() => {
+  const panel = document.getElementById('updatePanel');
+  const upTitle = document.getElementById('upTitle');
+  const upNote = document.getElementById('upNote');
+  const upMsg = document.getElementById('upMsg');
+  const upBar = document.getElementById('upBar');
+  const upFill = document.getElementById('upFill');
+  const upBtn = document.getElementById('upBtn');
+  const upSiteBtn = document.getElementById('upSiteBtn');
+  let canAuto = false;
+
+  function renderUpdate(st) {
+    if (!st || !st.version || st.phase === 'idle') { panel.hidden = true; return; }
+    panel.hidden = false;
+    upTitle.textContent = '发现新版本 v' + st.version;
+    upNote.textContent = st.note || '';
+    upMsg.classList.toggle('err', st.phase === 'error');
+    upBar.classList.toggle('show', st.phase === 'downloading' || st.phase === 'installing');
+    upFill.style.width = (st.percent || 0) + '%';
+    const busy = st.phase === 'downloading' || st.phase === 'installing';
+    upBtn.disabled = busy;
+    if (busy) {
+      upMsg.textContent = st.message || (st.phase === 'installing' ? '正在替换文件并自动重启…' : '正在下载…');
+      upBtn.textContent = st.phase === 'installing' ? '正在安装…' : '下载中…';
+    } else if (st.phase === 'error') {
+      upMsg.textContent = st.message || '更新失败，可重试或去官网手动下载';
+      upBtn.textContent = canAuto ? '重试更新' : '打开下载页';
+    } else if (st.phase === 'manual') {
+      upMsg.textContent = st.message || '已打开下载页';
+      upBtn.textContent = '打开下载页';
+    } else {
+      upMsg.textContent = canAuto ? '点一下自动下载、校验、替换并重启，不用重新找包；登录态与快捷键等个人设置都会保留。' : '源码版不自动覆盖，以免还原你改过的代码；请打开下载页手动更新。';
+      upBtn.textContent = canAuto ? '一键更新到 v' + st.version + '（不用重新下载）' : '打开下载页';
+    }
+  }
+  upBtn.onclick = () => {
+    const label = upBtn.textContent;
+    if (canAuto && (label.indexOf('一键') >= 0 || label === '重试更新')) window.changelogApi.startUpdate();
+    else window.changelogApi.openDownload();
+  };
+  upSiteBtn.onclick = () => window.changelogApi.openDownload();
+  window.changelogApi.onUpdateState(renderUpdate);
+
+  window.changelogApi.get().then((data) => {
+    render(data);
+    canAuto = !!data.canAutoUpdate;
+    if (data.updateState) renderUpdate(data.updateState);
+  }).catch(() => {
     document.getElementById('list').innerHTML = '<div class="rel">暂时无法读取更新日志。</div>';
   });
   document.getElementById('ok').onclick = () => { window.changelogApi.seen(document.getElementById('curVer').textContent.replace(/^v/, '')); window.changelogApi.close(); };

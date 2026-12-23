@@ -1,5 +1,18 @@
 {
-  "version": "1.0.4",
-  "note": "左上角切换抖音 / B站 / 自定义网址 · 切换保留视频进度",
-  "url": "https://hezaixuan.github.io/linghuan-overlay/download.html"
+  "version": "1.0.5",
+  "note": "便携版应用内一键更新 · 不用再手动下载",
+  "url": "https://hezaixuan.github.io/linghuan-overlay/download.html",
+  "portable": {
+    "name": "LingHuan-Overlay-Portable.zip",
+    "size": 164394375,
+    "sha256": "68fd5817b730dae9e6a07512eece802e3f56acd98e0921a1b17104e9a72807a2",
+    "urls": [
+      "https://github.cnxiaobai.com/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.5/LingHuan-Overlay-Portable.zip",
+      "https://jiashu.1win.eu.org/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.5/LingHuan-Overlay-Portable.zip",
+      "https://proxy.baguoyuyan.com/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.5/LingHuan-Overlay-Portable.zip",
+      "https://github.ednovas.xyz/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.5/LingHuan-Overlay-Portable.zip",
+      "https://cdn.gh-proxy.com/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.5/LingHuan-Overlay-Portable.zip",
+      "https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.5/LingHuan-Overlay-Portable.zip"
+    ]
+  }
 }
