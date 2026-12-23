@@ -6,7 +6,9 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #111217; font-family: "Microsoft YaHei", sans-serif; user-select: none; }
   #bar { height: 36px; display: flex; align-items: center; padding: 0 8px 0 12px; background: #1b1d24; color: #e8e8ec; -webkit-app-region: drag; border-bottom: 1px solid #2c2f38; }
-  #title { font-size: 12px; font-weight: 500; white-space: nowrap; }
+  #title { font-size: 12px; font-weight: 500; white-space: nowrap; display: flex; align-items: center; }
+  #siteSelect { -webkit-app-region: no-drag; background: #2a2d36; color: #e8e8ec; border: 1px solid #3a3e49; border-radius: 4px; font-size: 11px; padding: 3px 4px; margin-right: 7px; max-width: 132px; cursor: pointer; outline: none; }
+  #siteSelect option { background: #1b1d24; color: #e8e8ec; }
   #brand { font-weight: 600; letter-spacing: 1px; }
   #brand span { display: inline-block; animation: lightup 3.2s ease-in-out infinite; }
   #brand span:nth-child(2) { animation-delay: 0.2s; }
@@ -20,7 +22,7 @@
 </head>
 <body>
 <div id="bar">
-  <span id="title">抖音小窗 <span id="brand" style="color:#8fb6ff"><span>灵</span><span>幻</span></span></span>
+  <span id="title"><select id="siteSelect" title="切换小窗网页 / 管理网址"></select><span id="brand" style="color:#8fb6ff"><span>灵</span><span>幻</span></span></span>
   <span id="hint">Ctrl+Alt+D 收起</span>
   <span id="spacer"></span>
   <button id="switchBtn" title="按 Ctrl+D：在游戏 / 原界面与小窗之间切换鼠标焦点">切换焦点</button>
@@ -38,6 +40,34 @@
   window.overlay.onFocusState((onOverlay) => { document.getElementById('switchBtn').textContent = onOverlay ? '切回游戏' : '切到小窗'; });
   document.getElementById('setBtn').onclick = () => window.overlay.openSettings();
   document.getElementById('hideBtn').onclick = () => window.overlay.hide();
+  const siteSelect = document.getElementById('siteSelect');
+  let currentSite = '';
+  function renderSites(state) {
+    currentSite = state.current || '';
+    siteSelect.innerHTML = '';
+    (state.sites || []).forEach((s) => {
+      const o = document.createElement('option');
+      o.value = s.url;
+      o.textContent = s.name;
+      siteSelect.appendChild(o);
+    });
+    const m = document.createElement('option');
+    m.value = '__manage__';
+    m.textContent = '＋ 管理网址';
+    siteSelect.appendChild(m);
+    siteSelect.value = currentSite;
+    if (!siteSelect.value) siteSelect.selectedIndex = 0;
+  }
+  siteSelect.addEventListener('change', () => {
+    const v = siteSelect.value;
+    if (v === '__manage__') {
+      siteSelect.value = currentSite;
+      window.overlay.openSettings();
+    } else {
+      window.overlay.selectSite(v);
+    }
+  });
+  window.overlay.onSiteState(renderSites);
 </script>
 </body>
 </html>

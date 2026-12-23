@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('overlay', {
   openBrowser: () => ipcRenderer.send('overlay-open-browser'),
   quit: () => ipcRenderer.send('overlay-quit'),
   openSettings: () => ipcRenderer.send('overlay-open-settings'),
+  selectSite: (url) => ipcRenderer.send('overlay-select-site', url),
+  onSiteState: (cb) => ipcRenderer.on('site-state', (e, state) => cb(state)),
   onMuteState: (cb) => ipcRenderer.on('mute-state', (e, muted) => cb(muted)),
   onHotkeyState: (cb) => ipcRenderer.on('hotkey-state', (e, hk) => cb(hk)),
   onFocusState: (cb) => ipcRenderer.on('focus-state', (e, onOverlay) => cb(onOverlay)),

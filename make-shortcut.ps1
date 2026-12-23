@@ -3,12 +3,20 @@ try {
   $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
   $bat = Join-Path $dir '启动灵幻悬浮窗.bat'
   if (-not (Test-Path -LiteralPath $bat)) { throw "找不到启动文件：$bat" }
+  $exe = Join-Path $dir 'node_modules\electron\dist\electron.exe'
   $ico = Join-Path $dir 'icon.ico'
   $desktop = [Environment]::GetFolderPath('Desktop')
   $lnk = Join-Path $desktop '灵幻悬浮窗.lnk'
   $ws = New-Object -ComObject WScript.Shell
   $sc = $ws.CreateShortcut($lnk)
-  $sc.TargetPath = $bat
+  # 直接指向 Electron，绕开 bat 的 cmd 控制台，避免启动时弹出黑色空窗口
+  if (Test-Path -LiteralPath $exe) {
+    $sc.TargetPath = $exe
+    $sc.Arguments = '.'
+  } else {
+    $sc.TargetPath = $bat
+    $sc.Arguments = ''
+  }
   $sc.WorkingDirectory = $dir
   if (Test-Path -LiteralPath $ico) { $sc.IconLocation = "$ico,0" }
   $sc.WindowStyle = 7
@@ -16,7 +24,7 @@ try {
   $sc.Save()
   Write-Host ''
   Write-Host '  已创建桌面快捷方式：灵幻悬浮窗' -ForegroundColor Green
-  Write-Host '  以后双击桌面上的「灵幻悬浮窗」图标即可启动，不用再进文件夹。'
+  Write-Host '  以后双击桌面上的「灵幻悬浮窗」图标即可启动，不会弹出黑色命令行窗口。'
   Write-Host ''
 } catch {
   Write-Host ''

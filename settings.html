@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>悬浮窗设置</title>
 <style>
-  body { margin: 0; padding: 18px 20px; font-family: "Microsoft YaHei", sans-serif; font-size: 13px; color: #222; background: #f6f7f9; }
+  body { margin: 0; padding: 18px 20px; font-family: "Microsoft YaHei", sans-serif; font-size: 13px; color: #222; background: #f6f7f9; overflow-y: auto; }
   h1 { margin: 0 0 6px; font-size: 15px; font-weight: 500; }
   p { margin: 0 0 16px; font-size: 12px; color: #666; line-height: 1.6; }
   .row { display: flex; align-items: center; margin-bottom: 12px; }
@@ -19,6 +19,20 @@
   .switchrow input { margin: 2px 0 0; width: 15px; height: 15px; flex: none; cursor: pointer; }
   .switchrow .txt b { font-weight: 600; color: #2f6fd0; }
   .switchrow .txt span { display: block; color: #666; font-size: 11px; line-height: 1.5; margin-top: 3px; }
+  .sites { margin: 6px 0 16px; padding: 12px; background: #eef3fb; border-radius: 6px; }
+  .sites-head b { font-size: 13px; color: #2f6fd0; }
+  .sites-head span { display: block; color: #666; font-size: 11px; line-height: 1.5; margin-top: 3px; }
+  .site-list { max-height: 152px; overflow-y: auto; margin: 10px 0 8px; }
+  .site-item { display: flex; align-items: center; gap: 6px; padding: 6px 8px; background: #fff; border: 1px solid #dde3ee; border-radius: 5px; margin-bottom: 5px; }
+  .site-item.active { border-color: #2f6fd0; background: #f4f9ff; }
+  .site-item .nm { font-weight: 600; min-width: 62px; max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .site-item .url { flex: 1; font-size: 11px; color: #666; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
+  .site-item button { padding: 3px 7px; font-size: 11px; }
+  .site-add { display: flex; gap: 6px; }
+  .site-add input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid #c9ccd2; border-radius: 5px; font-size: 12px; background: #fff; }
+  .site-add input#siteName { max-width: 92px; }
+  .site-add button { white-space: nowrap; }
+  #siteMsg { margin-top: 6px; min-height: 14px; font-size: 11px; }
   .foot { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; padding-top: 12px; border-top: 1px solid #e3e5ea; }
   .brand { display: inline-flex; align-items: center; gap: 7px; }
   .brand .word { font-size: 13px; font-weight: 600; letter-spacing: 2px; color: #2f6fd0; }
@@ -48,6 +62,16 @@
   <input type="checkbox" id="checkUpdate">
   <span class="txt"><b>启动时检查官网是否有新版</b><span>开启：启动后只读一次官网的版本文件（几百字节），有新版时托盘提示并给下载入口。<b>不上传任何数据</b>，读取失败会静默跳过、不影响使用。<br>关闭：完全不联网。</span></span>
 </label>
+<div class="sites">
+  <div class="sites-head"><b>常用网页（小窗顶栏 / 托盘可随时切换）</b><span>默认带抖音和 B 站；添加网址后点「保存」，即可在小窗里一键切换。切换时原页面后台暂停保留、不刷新，切回从暂停处续播；最多保留 3 个最近访问的网页，其余自动释放，不影响打游戏性能。各网站登录态按域名分别保存在本机。</span></div>
+  <div class="site-list" id="siteList"></div>
+  <div class="site-add">
+    <input id="siteName" placeholder="名称（可留空）" maxlength="20">
+    <input id="siteUrl" placeholder="网址，如 bilibili.com 或 https://www.bilibili.com/" maxlength="500">
+    <button id="addSite" type="button">添加</button>
+  </div>
+  <div id="siteMsg"></div>
+</div>
 <div class="row"><label>显示 / 隐藏小窗</label><div class="key" data-name="toggle"></div></div>
 <div class="row"><label>静音开关</label><div class="key" data-name="mute"></div></div>
 <div class="row"><label>切换鼠标焦点（游戏 ⇄ 小窗）</label><div class="key" data-name="mouse"></div></div>
@@ -77,9 +101,69 @@
   let changelogAuto = true;
   let checkUpdate = true;
   let capturing = null;
+  const DEFAULT_SITES = [{ name: '抖音', url: 'https://www.douyin.com/' }, { name: '哔哩哔哩', url: 'https://www.bilibili.com/' }];
+  let sites = DEFAULT_SITES.map(s => ({ ...s }));
+  let currentSite = DEFAULT_SITES[0].url;
+  const siteList = document.getElementById('siteList');
+  const siteMsg = document.getElementById('siteMsg');
+  const siteNameEl = document.getElementById('siteName');
+  const siteUrlEl = document.getElementById('siteUrl');
 
   function render() { fields.forEach(f => { f.textContent = values[f.dataset.name] || '（禁用）'; }); }
   function setMsg(text, ok) { msg.textContent = text; msg.style.color = ok ? '#2a8a4a' : '#b33'; }
+  function setSiteMsg(text, ok) { siteMsg.textContent = text; siteMsg.style.color = ok ? '#2a8a4a' : '#b33'; }
+  function normUrl(raw) {
+    let u = String(raw || '').trim();
+    if (!u) return null;
+    if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+    try {
+      const p = new URL(u);
+      if ((p.protocol !== 'http:' && p.protocol !== 'https:') || !p.hostname || !p.hostname.includes('.')) return null;
+      return p.toString();
+    } catch (e) { return null; }
+  }
+  function guessName(u) {
+    try { return new URL(u).hostname.replace(/^www\./, '').split('.')[0] || '网页'; } catch (e) { return '网页'; }
+  }
+  function renderSites() {
+    siteList.innerHTML = '';
+    sites.forEach((s, i) => {
+      const row = document.createElement('div');
+      row.className = 'site-item' + (s.url === currentSite ? ' active' : '');
+      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = s.name;
+      const url = document.createElement('span'); url.className = 'url'; url.textContent = s.url; url.title = s.url;
+      const use = document.createElement('button'); use.type = 'button'; use.dataset.act = 'use'; use.dataset.idx = i;
+      use.textContent = s.url === currentSite ? '当前' : '设为当前'; use.disabled = s.url === currentSite;
+      const del = document.createElement('button'); del.type = 'button'; del.dataset.act = 'del'; del.dataset.idx = i;
+      del.textContent = '删除'; del.disabled = sites.length <= 1;
+      row.append(nm, url, use, del);
+      siteList.appendChild(row);
+    });
+  }
+  function addSite() {
+    const u = normUrl(siteUrlEl.value);
+    if (!u) { setSiteMsg('网址格式不对，请输入如 bilibili.com 或 https://www.bilibili.com/', false); return; }
+    if (sites.some(s => s.url === u)) { setSiteMsg('这个网址已经在列表里了', false); return; }
+    if (sites.length >= 30) { setSiteMsg('最多添加 30 个网址', false); return; }
+    const name = siteNameEl.value.trim().slice(0, 20) || guessName(u);
+    sites.push({ name, url: u });
+    currentSite = u;
+    siteNameEl.value = ''; siteUrlEl.value = '';
+    renderSites();
+    setSiteMsg('已添加「' + name + '」并设为当前，点「保存」后生效', true);
+  }
+  document.getElementById('addSite').onclick = addSite;
+  siteUrlEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addSite(); } });
+  siteList.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const i = Number(b.dataset.idx);
+    if (b.dataset.act === 'use') { currentSite = sites[i].url; renderSites(); setSiteMsg('已选「' + sites[i].name + '」，点「保存」后切换', true); }
+    else if (b.dataset.act === 'del') {
+      const removed = sites.splice(i, 1)[0];
+      if (currentSite === removed.url) currentSite = sites[0].url;
+      renderSites(); setSiteMsg('已删除「' + removed.name + '」', true);
+    }
+  });
 
   fields.forEach(f => f.addEventListener('click', () => {
     if (capturing) capturing.classList.remove('capturing');
@@ -134,7 +218,9 @@
     mouseLeaveHide = false; leaveEl.checked = false;
     changelogAuto = true; autoEl.checked = true;
     checkUpdate = true; updEl.checked = true;
-    render(); setMsg('已恢复默认，点击保存生效', true);
+    sites = DEFAULT_SITES.map(s => ({ ...s }));
+    currentSite = DEFAULT_SITES[0].url;
+    renderSites(); render(); setMsg('已恢复默认，点击保存生效', true);
   };
   document.getElementById('cancel').onclick = () => window.settingsApi.close();
   document.getElementById('openChangelog').onclick = () => window.settingsApi.openChangelog();
@@ -147,7 +233,7 @@
       }
     }
     if (dup.size) { setMsg('这些快捷键重复了：' + Array.from(dup).join('、'), false); return; }
-    const res = await window.settingsApi.save({ hotkeys: values, followFocus: followEl.checked, mouseLeaveHide: leaveEl.checked, changelogAuto: autoEl.checked, checkUpdate: updEl.checked });
+    const res = await window.settingsApi.save({ hotkeys: values, followFocus: followEl.checked, mouseLeaveHide: leaveEl.checked, changelogAuto: autoEl.checked, checkUpdate: updEl.checked, sites, currentSite });
     if (res.ok) { setMsg('已保存，立即生效', true); setTimeout(() => window.settingsApi.close(), 800); }
     else { setMsg('注册失败（可能已被其它软件占用）：' + Object.keys(res.results).filter(k => !res.results[k]).join('、'), false); }
   };
@@ -162,6 +248,11 @@
     autoEl.checked = changelogAuto;
     checkUpdate = (typeof data.checkUpdate === 'boolean') ? data.checkUpdate : true;
     updEl.checked = checkUpdate;
+    if (Array.isArray(data.sites) && data.sites.length) {
+      sites = data.sites.map(s => ({ name: s.name, url: s.url }));
+      currentSite = data.currentSite || sites[0].url;
+    }
+    renderSites();
     if (data.version) document.getElementById('ver').textContent = '当前版本 v' + data.version;
     if (data.remoteVersion) document.getElementById('newver').innerHTML = '<br><b style="color:#2a8a4a">官网已发布 v' + data.remoteVersion + '</b>';
     render();
