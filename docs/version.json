@@ -1,18 +1,18 @@
 {
-  "version": "1.0.6",
-  "note": "更名为「灵幻悬浮小窗」· 新增 age动漫",
+  "version": "1.0.7",
+  "note": "设置页焕新 · 更清爽的设置中心",
   "url": "https://hezaixuan.github.io/linghuan-overlay/download.html",
   "portable": {
     "name": "LingHuan-Overlay-Portable.zip",
-    "size": 164395106,
-    "sha256": "b94c0a3c739c3d666341d7a0d1c1e155e4429996c2b625a1be33c0d287d6d91f",
+    "size": 164399322,
+    "sha256": "7453232a23870d33b6cd9eaed2312fbd07cefa8636f0f085b1ec1efa25e59527",
     "urls": [
-      "https://github.cnxiaobai.com/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.6/LingHuan-Overlay-Portable.zip",
-      "https://jiashu.1win.eu.org/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.6/LingHuan-Overlay-Portable.zip",
-      "https://proxy.baguoyuyan.com/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.6/LingHuan-Overlay-Portable.zip",
-      "https://github.ednovas.xyz/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.6/LingHuan-Overlay-Portable.zip",
-      "https://cdn.gh-proxy.com/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.6/LingHuan-Overlay-Portable.zip",
-      "https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.6/LingHuan-Overlay-Portable.zip"
+      "https://github.cnxiaobai.com/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.7/LingHuan-Overlay-Portable.zip",
+      "https://jiashu.1win.eu.org/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.7/LingHuan-Overlay-Portable.zip",
+      "https://proxy.baguoyuyan.com/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.7/LingHuan-Overlay-Portable.zip",
+      "https://github.ednovas.xyz/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.7/LingHuan-Overlay-Portable.zip",
+      "https://cdn.gh-proxy.com/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.7/LingHuan-Overlay-Portable.zip",
+      "https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.7/LingHuan-Overlay-Portable.zip"
     ]
   }
 }
