@@ -18,11 +18,23 @@ process.on('uncaughtException', (err) => {
 
 const DOUYIN_URL = 'https://www.douyin.com/';
 const AGEDM_URL = 'https://m.agedm.io/#/';
+const HONGGUO_URL = 'https://hongguoduanju.com/?tab=feed'; // 推荐播放流：打开即看，不走下载落地页
+const HONGGUO_GUARD_JS = require('./hongguo-guard');
 const DEFAULT_SITES = [
   { name: '抖音', url: DOUYIN_URL },
   { name: '哔哩哔哩', url: 'https://www.bilibili.com/' },
   { name: 'age动漫', url: AGEDM_URL },
+  { name: '红果短剧', url: HONGGUO_URL },
 ];
+function isHongguoUrl(raw) {
+  try { return /(^|\.)hongguoduanju\.com$/i.test(new URL(raw).hostname); } catch (e) { return false; }
+}
+function isHongguoDownloadUrl(raw) {
+  try { return isHongguoUrl(raw) && /^\/download(\/|$)/i.test(new URL(raw).pathname); } catch (e) { return false; }
+}
+function hasHongguoHost(list) {
+  return (list || []).some((s) => { try { return /(^|\.)hongguoduanju\.com$/i.test(new URL(s.url).hostname); } catch (e) { return false; } });
+}
 const BAR_H = 36;
 const TRAY_ICON = 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAALElEQVR4nGNgGDRAQlLhPymYdga8d3HBi4kyAJet9DNgGHhhYMNg4FLigAEAne/kDWQwQ5wAAAAASUVORK5CYII=';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0';
@@ -123,12 +135,20 @@ if (!config.builtinMerged.includes('agedm')) {
   config.builtinMerged.push('agedm');
   saveConfigSoon();
 }
+if (!config.builtinMerged.includes('hongguo')) {
+  const hu = normalizeSiteUrl(HONGGUO_URL);
+  if (hu && config.sites.length < 30 && !hasHongguoHost(config.sites)) {
+    config.sites.push({ name: '红果短剧', url: hu });
+  }
+  config.builtinMerged.push('hongguo');
+  saveConfigSoon();
+}
 
 let win = null;
 let view = null;                 // 当前显示的站点视图（始终等于 activeEntry().view）
 let views = new Map();           // url -> { view, lastUsed }，缓存最近访问站点，切换不刷新
 let activeUrl = null;
-const MAX_CACHED_VIEWS = 3;      // 最多缓存 3 个站点页面：兼顾秒切不丢进度与内存占用
+const MAX_CACHED_VIEWS = 4;      // 最多缓存 4 个站点页面（默认四站）：兼顾秒切不丢进度与内存占用
 let tray = null;
 let settingsWin = null;
 let changelogWin = null;
@@ -181,6 +201,15 @@ function boot() {
   ses.setUserAgent(UA);
   ses.setPermissionRequestHandler((wc, permission, callback) => {
     callback(['clipboard-read', 'clipboard-write'].includes(permission));
+  });
+  // 红果短剧只保留浏览/播放：任何下载请求直接取消
+  ses.on('will-download', (e, item, wc) => {
+    let page = '';
+    try { page = (wc && wc.getURL && wc.getURL()) || ''; } catch (err) {}
+    if (isHongguoUrl(item.getURL()) || isHongguoUrl(page)) {
+      e.preventDefault();
+      log('blocked download: ' + item.getURL());
+    }
   });
 
   activeUrl = config.currentSite;
@@ -370,12 +399,14 @@ function openSettings() {
   if (settingsWin && !settingsWin.isDestroyed()) { settingsWin.focus(); return; }
   // 先隐藏创建，等内容真正渲染完成（ready-to-show）再显示，避免出现白屏空窗口
   settingsWin = new BrowserWindow({
-    width: 460, height: 985, resizable: false, minimizable: false,
-    show: false,
-    backgroundColor: '#f6f7f9',
+    width: 1020, height: 700, minWidth: 900, minHeight: 600,
+    resizable: true, minimizable: true, maximizable: true,
+    frame: false, hasShadow: true,
+    show: false, center: true,
+    backgroundColor: '#f5f4fb',
     alwaysOnTop: true,
     icon: path.join(__dirname, 'icon.ico'),
-    title: '悬浮窗设置 · 灵幻',
+    title: '灵幻悬浮小窗 · 设置',
     webPreferences: {
       nodeIntegration: false, contextIsolation: true,
       preload: path.join(__dirname, 'settings-preload.js'),
@@ -507,26 +538,49 @@ const PAUSE_JS = `(function(){
         } catch (err) {}
       }
     }, true);
+    // 用户能点到页面说明小窗必然可见：手指/鼠标一落就解除隐藏拦截，避免残留标志让点播放没反应
+    var unlock = function () { window.__lhHidden = false; };
+    document.addEventListener('pointerdown', unlock, true);
+    document.addEventListener('mousedown', unlock, true);
+    document.addEventListener('keydown', unlock, true);
   }
 })()`;
 const RESUME_JS = `(function(){
   window.__lhHidden = false;
+  function kick(v, tries) {
+    try {
+      if (!v.isConnected) return;
+      if (!v.paused) { delete v.dataset.overlayPaused; return; }
+      var p = v.play();
+      if (!p || !p.then) { delete v.dataset.overlayPaused; return; }
+      p.then(function () { delete v.dataset.overlayPaused; }).catch(function () {
+        // 小窗刚显示时可能还没获得焦点/可见性，稍后重试几次
+        if (tries > 0) setTimeout(function () { kick(v, tries - 1); }, 220);
+      });
+    } catch (e) {}
+  }
   var vids = document.querySelectorAll('video, audio');
   for (var i = 0; i < vids.length; i++) {
-    try {
-      var v = vids[i];
-      if (v.dataset.overlayPaused === '1') {
-        delete v.dataset.overlayPaused;
-        var p = v.play();
-        if (p && p.catch) p.catch(function () {});
-      }
-    } catch (e) {}
+    var v = vids[i];
+    if (v.dataset.overlayPaused === '1') kick(v, 4);
   }
 })()`;
 
 function runInEntry(entry, code) {
   if (!entry || !entry.view || entry.view.webContents.isDestroyed()) return;
   try { const p = entry.view.webContents.executeJavaScript(code); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+}
+function pauseEntry(entry) {
+  if (!entry || !entry.view || entry.view.webContents.isDestroyed()) return null;
+  try { return entry.view.webContents.executeJavaScript(PAUSE_JS).catch(() => {}); } catch (e) { return null; }
+}
+function pauseAllViews() {
+  const tasks = [];
+  for (const entry of views.values()) {
+    const p = pauseEntry(entry);
+    if (p) tasks.push(p);
+  }
+  return tasks;
 }
 function activeEntry() { return activeUrl ? views.get(activeUrl) || null : null; }
 function runInView(code) { runInEntry(activeEntry(), code); }
@@ -550,11 +604,35 @@ function createSiteView(url) {
   });
   v.setBackgroundColor('#000000');
   v.webContents.setWindowOpenHandler(({ url: target }) => {
-    if (/^https?:\/\//.test(target)) v.webContents.loadURL(target);
+    if (/^https?:\/\//i.test(target) && !isHongguoDownloadUrl(target)) v.webContents.loadURL(target);
+    else log('blocked window.open: ' + String(target || '').slice(0, 160));
     return { action: 'deny' };
   });
   v.webContents.on('will-navigate', (e, target) => {
-    if (!/^https?:\/\//i.test(target)) { e.preventDefault(); log('blocked navigation: ' + target); }
+    if (!/^https?:\/\//i.test(target)) { e.preventDefault(); log('blocked navigation: ' + String(target || '').slice(0, 160)); return; }
+    if (isHongguoDownloadUrl(target)) { e.preventDefault(); log('blocked hongguo download nav: ' + target); }
+  });
+  // 任何框架（含 iframe 广告位）想跳转到 bitbrowser:// / snssdk:// 等自定义协议：一律拦掉，
+  // 否则 Chromium 会交给 Windows 弹「获取打开此链接的应用」，站点反复尝试就会弹出一串
+  const blockCustomNav = (details) => {
+    const target = (details && details.url) || '';
+    if (!target) return;
+    if (/^(https?|about|blob|data|chrome-error):/i.test(target)) return;
+    try { if (details && details.preventDefault) details.preventDefault(); } catch (e) {}
+    log('blocked custom-scheme nav: ' + target.slice(0, 160));
+  };
+  v.webContents.on('will-frame-navigate', blockCustomNav);
+  v.webContents.on('will-redirect', blockCustomNav);
+  v.webContents.on('did-create-window', (child) => { try { child.close(); } catch (e) {} });
+  // 红果短剧：落地首页自动滚入推荐播放流；隐藏下载入口 / 拦截下载与 App 唤起
+  const applyHongguoGuard = () => {
+    const wc = v.webContents;
+    if (wc.isDestroyed() || !isHongguoUrl(wc.getURL())) return;
+    try { const p = wc.executeJavaScript(HONGGUO_GUARD_JS); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+  };
+  v.webContents.on('dom-ready', applyHongguoGuard);
+  v.webContents.on('did-navigate-in-page', () => {
+    applyHongguoGuard();
   });
   v.webContents.on('did-finish-load', () => {
     const loaded = v.webContents.getURL();
@@ -758,14 +836,24 @@ function showOverlay() {
   }
   win.setAlwaysOnTop(true, 'screen-saver');
   layoutView();
-  setViewAudio(muted);
-  runInView(RESUME_JS);
+  // 先抢焦点再续播：页面拿到焦点后调用 play() 不会被自动播放策略拒绝
   if (config.mouseLeaveHide) {
     // 鼠标联动模式：呼出即接管焦点并把光标移进小窗，随后光标离开即收起
     if (!wasVisible) { focusOverlay(); startMouseLeaveWatch(); warpCursorToOverlay(); refreshTrayMenu(); }
   } else if (config.followFocus && !wasVisible) {
     focusOverlay(); // 跟随模式：打开即可操作（先记原窗口）
   }
+  setViewAudio(muted);
+  runInView(RESUME_JS);
+  // 刚显示时窗口可能还没被系统标记为可见/前台，稍后再补一次续播（幂等）
+  setTimeout(() => {
+    try {
+      if (!win || win.isDestroyed() || !win.isVisible()) return;
+      if (config.mouseLeaveHide && !win.isFocused()) return;
+      setViewAudio(muted);
+      runInView(RESUME_JS);
+    } catch (e) {}
+  }, 280);
   try {
     win.webContents.send('hotkey-state', config.hotkeys.toggle);
     win.webContents.send('focus-state', (config.followFocus || config.mouseLeaveHide) ? true : !!win.isFocused());
@@ -775,14 +863,25 @@ function showOverlay() {
 function hideOverlay(reason) {
   if (!win || win.isDestroyed()) return;
   stopMouseLeaveWatch();
-  runInAllViews(PAUSE_JS);
-  muteAllViews(true);
-  win.hide();
-  try { win.blur(); } catch (e) {}
-  // 精确归还焦点到"打开小窗前的窗口"，而不是让 Windows 随机决定 → 稳定、即时
-  restoreFocus();
-  log('hidden' + (reason ? ' (' + reason + ')' : ''));
-  refreshTrayMenu();
+  // 先等 PAUSE_JS 把「正在播放」的视频标记好再隐藏：
+  // 否则 win.hide() 触发的页面 visibilitychange 会让站点先把视频暂停，标记丢失，下次呼出就不会续播
+  const tasks = pauseAllViews();
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    if (!win || win.isDestroyed()) return;
+    muteAllViews(true);
+    win.hide();
+    try { win.blur(); } catch (e) {}
+    // 精确归还焦点到"打开小窗前的窗口"，而不是让 Windows 随机决定 → 稳定、即时
+    restoreFocus();
+    log('hidden' + (reason ? ' (' + reason + ')' : ''));
+    refreshTrayMenu();
+  };
+  if (!tasks.length) { finish(); return; }
+  Promise.all(tasks).then(finish).catch(finish);
+  setTimeout(finish, 90); // 兜底：页面卡住也不拖着不收起
 }
 
 // 手动接管鼠标（兼容旧按钮/托盘入口）
@@ -1099,6 +1198,11 @@ ipcMain.on('overlay-select-site', (e, url) => switchSite(url));
 ipcMain.on('overlay-quit', () => app.quit());
 ipcMain.on('overlay-open-settings', openSettings);
 ipcMain.on('settings-close', () => { if (settingsWin && !settingsWin.isDestroyed()) settingsWin.close(); });
+ipcMain.on('settings-minimize', () => { if (settingsWin && !settingsWin.isDestroyed()) settingsWin.minimize(); });
+ipcMain.on('settings-toggle-max', () => {
+  if (!settingsWin || settingsWin.isDestroyed()) return;
+  if (settingsWin.isMaximized()) settingsWin.unmaximize(); else settingsWin.maximize();
+});
 ipcMain.on('overlay-open-changelog', () => openChangelog(false));
 ipcMain.on('changelog-close', () => { if (changelogWin && !changelogWin.isDestroyed()) changelogWin.close(); });
 ipcMain.on('update-start', () => startUpdate());
