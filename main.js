@@ -262,6 +262,8 @@ function lowerChildPriority() {
     const P = os.constants.priority.PRIORITY_BELOW_NORMAL;
     for (const m of app.getAppMetrics()) {
       if (!m.pid || m.pid === process.pid) continue;
+      // Utility 进程承载音频/网络等实时任务，降权会造成声音断续甚至无声
+      if (m.type === 'Utility' || /audio/i.test(m.name || '')) continue;
       try { os.setPriority(m.pid, P); } catch (e) {}
     }
   } catch (e) {}
@@ -346,8 +348,9 @@ function helperCmd(cmd, timeoutMs) {
 }
 
 // 抢焦点前记录当前前台窗口（你打开小窗前所在的界面），收起时精确归还给它
+// 捕获失败（辅助进程超时 / 前台已经是小窗自己）时保留上一次有效窗口，不要清空
 async function captureOrigin() {
-  const res = await helperCmd('CAPTURE');
+  const res = await helperCmd('CAPTURE', 400);
   const parts = res.split('|');
   const hwnd = Number(parts[1]) || 0;
   const pid = Number(parts[2]) || 0;
@@ -355,8 +358,7 @@ async function captureOrigin() {
     originHwnd = hwnd;
     log('origin captured: hwnd=' + hwnd + ' pid=' + pid + ' name=' + (parts[3] || ''));
   } else {
-    originHwnd = 0;
-    log('origin skipped: hwnd=' + hwnd + ' name=' + (parts[3] || ''));
+    log('origin skipped: hwnd=' + hwnd + ' name=' + (parts[3] || '') + (originHwnd ? ' (kept ' + originHwnd + ')' : ''));
   }
 }
 
@@ -367,10 +369,28 @@ async function restoreFocus() {
   log('restoreFocus hwnd=' + originHwnd + ' -> ' + res);
 }
 
-// 焦点交给小窗：先记住原窗口，再抢焦点（游戏失焦即释放鼠标）
-async function focusOverlay() {
-  await captureOrigin();
-  grabFocusToOverlay();
+// 焦点交给小窗：先入队记录原窗口，再立即抢焦点（不等辅助进程），避免窗口已显示却拿不到键盘/点击
+function focusOverlay() {
+  let grabbed = false;
+  const grab = () => { if (!grabbed) { grabbed = true; grabFocusToOverlay(); } };
+  captureOrigin().then(grab);
+  setTimeout(grab, 120);
+}
+
+// 呼出后的焦点看护：Windows 前台锁或游戏抢焦点导致第一次 focus 失败时自动补抢
+let focusRetryTimer = null;
+function watchFocusTakeover() {
+  if (focusRetryTimer) clearTimeout(focusRetryTimer);
+  let tries = 0;
+  const check = () => {
+    if (!win || win.isDestroyed() || !win.isVisible()) { focusRetryTimer = null; return; }
+    if (win.isFocused()) { focusRetryTimer = null; return; }
+    tries++;
+    log('focus retry ' + tries);
+    grabFocusToOverlay();
+    if (tries < 4) focusRetryTimer = setTimeout(check, 180);
+  };
+  focusRetryTimer = setTimeout(check, 160);
 }
 
 const hotkeyHandlers = {
@@ -525,6 +545,9 @@ const PAUSE_JS = `(function(){
     try {
       var v = vids[i];
       if (!v.paused) v.dataset.overlayPaused = '1';
+      // 记下隐藏前的静音/音量，回来时还原被站点自动播放策略改成的静音
+      if (v.dataset.lhOrigMuted === undefined) v.dataset.lhOrigMuted = v.muted ? '1' : '0';
+      if (v.dataset.lhOrigVol === undefined) v.dataset.lhOrigVol = String(v.volume);
       v.pause();
     } catch (e) {}
   }
@@ -551,9 +574,16 @@ const RESUME_JS = `(function(){
     try {
       if (!v.isConnected) return;
       if (!v.paused) { delete v.dataset.overlayPaused; return; }
+      var restoreAudio = function () {
+        try {
+          if (v.dataset.lhOrigMuted === '0' && v.muted) v.muted = false;
+          var ov = Number(v.dataset.lhOrigVol);
+          if (v.dataset.lhOrigMuted === '0' && isFinite(ov) && ov > 0.2 && v.volume < 0.2) v.volume = ov;
+        } catch (e) {}
+      };
       var p = v.play();
-      if (!p || !p.then) { delete v.dataset.overlayPaused; return; }
-      p.then(function () { delete v.dataset.overlayPaused; }).catch(function () {
+      if (!p || !p.then) { delete v.dataset.overlayPaused; restoreAudio(); return; }
+      p.then(function () { delete v.dataset.overlayPaused; restoreAudio(); }).catch(function () {
         // 小窗刚显示时可能还没获得焦点/可见性，稍后重试几次
         if (tries > 0) setTimeout(function () { kick(v, tries - 1); }, 220);
       });
@@ -562,6 +592,8 @@ const RESUME_JS = `(function(){
   var vids = document.querySelectorAll('video, audio');
   for (var i = 0; i < vids.length; i++) {
     var v = vids[i];
+    // 隐藏期间站点仍可能在播（只是被 webContents 静音）：同样还原被自动播放策略压成的静音
+    if (v.dataset.lhOrigMuted === '0' && v.muted) { try { v.muted = false; } catch (e) {} }
     if (v.dataset.overlayPaused === '1') kick(v, 4);
   }
 })()`;
@@ -736,12 +768,21 @@ function grabFocusToOverlay() {
     win.webContents.focus();
   } catch (e) { log('grabFocus error: ' + e.message); }
   log('grabFocus: focused=' + win.isFocused());
+  // Electron 的 focus() 在 Windows 前台锁下可能静默失败：用辅助进程 ALT 轻击 + SetForegroundWindow 兜底
+  if (!win.isFocused()) {
+    try {
+      const hwnd = win.getNativeWindowHandle().readInt32LE(0);
+      if (hwnd) helperCmd('FOCUS ' + hwnd, 800).then((res) => log('grabFocus helper hwnd=' + hwnd + ' -> ' + res));
+    } catch (e) {}
+  }
 }
 
 // ---- 鼠标移出小窗即收起：唤出后把光标移到小窗中央，光标一旦离开窗口范围立刻收起并归还焦点 ----
 let mouseWatchTimer = null;
 let mouseArmed = false; // 必须先观察到光标进入过小窗，才开始判定“离开”（避免刚呼出、光标还在路上时误收）
 let mouseOutsideTicks = 0;
+let mouseWatchStart = 0;
+let mouseRewarped = false;
 const EDGE_MARGIN = 20; // 窗口边缘外 20 DIP 的安全区：拖边框/右下角改尺寸时不会误收
 let leftHeld = false; // 左键是否按住（正在拖拽调整大小）
 let btnCheckPending = false;
@@ -766,6 +807,8 @@ function refreshLeftHeld() {
 function startMouseLeaveWatch() {
   stopMouseLeaveWatch();
   if (!config.mouseLeaveHide || !win || win.isDestroyed()) return;
+  mouseWatchStart = Date.now();
+  mouseRewarped = false;
   mouseWatchTimer = setInterval(() => {
     try {
       if (!config.mouseLeaveHide || !win || win.isDestroyed() || !win.isVisible()) { stopMouseLeaveWatch(); return; }
@@ -780,7 +823,11 @@ function startMouseLeaveWatch() {
         leftHeld = false;
         return;
       }
-      if (!mouseArmed) return; // 光标还没进入过小窗
+      if (!mouseArmed) {
+        // 游戏把光标抢回去时补一次移动；刚呼出 800ms 内不因光标不在窗内而误收
+        if (Date.now() - mouseWatchStart < 700 && !mouseRewarped) { mouseRewarped = true; warpCursorToOverlay(); }
+        return;
+      }
       // 边缘安全区：贴着/略出边框（改尺寸、拖右下角）时不算离开
       const nearEdge = pt.x >= b.x - EDGE_MARGIN && pt.x < b.x + b.width + EDGE_MARGIN
         && pt.y >= b.y - EDGE_MARGIN && pt.y < b.y + b.height + EDGE_MARGIN;
@@ -788,7 +835,8 @@ function startMouseLeaveWatch() {
       if (!btnCheckPending) refreshLeftHeld(); // 发起按键查询，不阻塞本次计数
       if (leftHeld) { mouseOutsideTicks = 0; return; } // 拖拽中，不收起
       mouseOutsideTicks++;
-      if (mouseOutsideTicks >= 2) { // 40ms×2：连续两次确认在安全区外，立刻收起
+      const needTicks = Date.now() - mouseWatchStart < 800 ? 6 : 2; // 呼出初期给游戏释放鼠标留缓冲
+      if (mouseOutsideTicks >= needTicks) { // 稳定在安全区外才收起
         log('mouse left overlay at ' + pt.x + ',' + pt.y);
         stopMouseLeaveWatch();
         hideOverlay('mouse left');
@@ -843,17 +891,20 @@ function showOverlay() {
   } else if (config.followFocus && !wasVisible) {
     focusOverlay(); // 跟随模式：打开即可操作（先记原窗口）
   }
+  if (config.followFocus || config.mouseLeaveHide) watchFocusTakeover();
   setViewAudio(muted);
   runInView(RESUME_JS);
-  // 刚显示时窗口可能还没被系统标记为可见/前台，稍后再补一次续播（幂等）
-  setTimeout(() => {
-    try {
-      if (!win || win.isDestroyed() || !win.isVisible()) return;
-      if (config.mouseLeaveHide && !win.isFocused()) return;
-      setViewAudio(muted);
-      runInView(RESUME_JS);
-    } catch (e) {}
-  }, 280);
+  // 刚显示时窗口可能还没被系统标记为可见/前台，稍后补续播与解除静音（幂等）
+  for (const delay of [280, 700]) {
+    setTimeout(() => {
+      try {
+        if (!win || win.isDestroyed() || !win.isVisible()) return;
+        if (config.mouseLeaveHide && !win.isFocused()) return;
+        setViewAudio(muted);
+        runInView(RESUME_JS);
+      } catch (e) {}
+    }, delay);
+  }
   try {
     win.webContents.send('hotkey-state', config.hotkeys.toggle);
     win.webContents.send('focus-state', (config.followFocus || config.mouseLeaveHide) ? true : !!win.isFocused());
@@ -863,6 +914,7 @@ function showOverlay() {
 function hideOverlay(reason) {
   if (!win || win.isDestroyed()) return;
   stopMouseLeaveWatch();
+  if (focusRetryTimer) { clearTimeout(focusRetryTimer); focusRetryTimer = null; }
   // 先等 PAUSE_JS 把「正在播放」的视频标记好再隐藏：
   // 否则 win.hide() 触发的页面 visibilitychange 会让站点先把视频暂停，标记丢失，下次呼出就不会续播
   const tasks = pauseAllViews();
@@ -892,6 +944,7 @@ function grabMouse() {
   setViewAudio(muted);
   runInView(RESUME_JS);
   focusOverlay(); // 先记原窗口，再抢焦点
+  watchFocusTakeover();
 }
 
 // Ctrl+A 一键切换：焦点在游戏/原界面 → 切到小窗；焦点在小窗 → 交还游戏/原界面
