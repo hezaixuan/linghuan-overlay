@@ -163,6 +163,36 @@ module.exports = `(function () {
     });
   }
 
+  // 官网头部右侧控件（搜索 / 登录 / 注册）的最左边界：补充按钮一律放在它们左侧，避免遮挡
+  function headerLeftmost() {
+    var els = document.querySelectorAll('a, button');
+    var left = null;
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (el.id === 'lh-hg-login' || el.id === 'lh-hg-mine' || (el.closest && el.closest('#lh-hg-login, #lh-hg-mine'))) continue;
+      var tx = (el.textContent || '').replace(/\\s+/g, '');
+      var aria = el.getAttribute('aria-label') || '';
+      if (tx !== '登录' && tx !== '注册' && aria.indexOf('搜索') < 0) continue;
+      var r = el.getBoundingClientRect();
+      if (r.width < 8 || r.height < 8 || r.top < 0 || r.top > 60) continue;
+      if (r.right < (window.innerWidth || 0) - 420) continue;
+      // 宽屏搜索按钮位于整条搜索表单右端，需向左取到表单/头部控件容器的左边界
+      var x = r.left;
+      var cur = el.parentElement;
+      for (var k = 0; cur && k < 4 && cur !== document.body && cur !== document.documentElement; k++, cur = cur.parentElement) {
+        var cr = cur.getBoundingClientRect();
+        if (cr.height <= 64 && cr.width <= 480 && cr.width >= r.width && cr.top >= 0 && cr.left <= x) x = cr.left;
+        else break;
+      }
+      if (left === null || x < left) left = x;
+    }
+    return left;
+  }
+  function rightOffsetFor(x) {
+    var w = window.innerWidth || 0;
+    return Math.max(40, Math.min(Math.round(w * 0.55), Math.round(w - x + 10)));
+  }
+
   // 登录入口：窄窗口下官网把头部「登录」按钮藏掉，这里在右上角补一个「登录」按钮，
   // 点击后直接触发官网原登录弹窗；官网自己的登录按钮可见或已登录（按钮不存在）时隐藏
   function findOfficialLogin() {
@@ -223,6 +253,14 @@ module.exports = `(function () {
       (document.body || document.documentElement).appendChild(btn);
     }
     btn.style.display = 'block';
+    var refX = null;
+    var mineBtn = document.getElementById('lh-hg-mine');
+    if (mineBtn && mineBtn.style.display !== 'none') {
+      var mr = mineBtn.getBoundingClientRect();
+      if (mr.width > 0) refX = mr.left;
+    }
+    if (refX === null) refX = headerLeftmost();
+    if (refX !== null) btn.style.right = rightOffsetFor(refX) + 'px';
   }
 
   // 「我的」抽屉：用网页已有登录态直接请求官网 PC 同源接口，无需复制桌面端签名栈
@@ -246,7 +284,7 @@ module.exports = `(function () {
     var st = document.createElement('style');
     st.id = 'lh-hg-mine-style';
     st.textContent =
-      '#lh-hg-mine{position:fixed;top:14px;right:14px;z-index:1100;height:34px;padding:0 16px;border:1px solid rgba(255,255,255,.18);border-radius:17px;cursor:pointer;font-size:14px;font-weight:600;font-family:inherit;color:#fff;background:rgba(28,30,32,.88);box-shadow:0 6px 16px rgba(0,0,0,.3);}' +
+      '#lh-hg-mine{position:fixed;top:14px;right:52px;z-index:1100;height:34px;padding:0 16px;border:1px solid rgba(255,255,255,.18);border-radius:17px;cursor:pointer;font-size:14px;font-weight:600;font-family:inherit;color:#fff;background:rgba(28,30,32,.88);box-shadow:0 6px 16px rgba(0,0,0,.3);}' +
       '#lh-hg-mine:hover{background:rgba(48,50,54,.95);}' +
       '#lh-hg-drawer-mask{position:fixed;left:0;top:0;right:0;bottom:0;z-index:1200;background:rgba(0,0,0,.58);}' +
       '#lh-hg-drawer{position:fixed;top:0;right:0;bottom:0;z-index:1201;width:min(420px,92vw);background:#181a1c;color:#f3f3f3;display:flex;flex-direction:column;box-shadow:-12px 0 40px rgba(0,0,0,.5);font-family:inherit;box-sizing:border-box;}' +
@@ -449,6 +487,8 @@ module.exports = `(function () {
       (document.body || document.documentElement).appendChild(btn);
     }
     btn.style.display = 'block';
+    var leftmost = headerLeftmost();
+    if (leftmost !== null) btn.style.right = rightOffsetFor(leftmost) + 'px';
   }
 
   var landingTimer = null;
@@ -456,8 +496,8 @@ module.exports = `(function () {
     if (!hostOk()) return;
     try { hideDownloads(); } catch (e) {}
     try { enhanceSearch(); } catch (e) {}
-    try { enhanceLogin(); } catch (e) {}
     try { enhanceMine(); } catch (e) {}
+    try { enhanceLogin(); } catch (e) {}
     // 官网调研弹窗（「暂不参与」）：播放流页面也可能弹，任何页面都尝试关掉
     try { if (bodyHas('暂不参与')) dismissSurvey(); } catch (e) {}
     try {
@@ -479,5 +519,6 @@ module.exports = `(function () {
   window.addEventListener('load', tick);
   window.addEventListener('popstate', tick);
   window.addEventListener('hashchange', tick);
+  window.addEventListener('resize', tick);
   setInterval(tick, 800);
 })()`;

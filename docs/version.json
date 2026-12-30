@@ -1,18 +1,18 @@
 {
-  "version": "1.0.8",
-  "note": "新增红果短剧 · 常用网页拖动排序",
+  "version": "1.0.9",
+  "note": "修复红果搜索按钮被遮挡",
   "url": "https://hezaixuan.github.io/linghuan-overlay/download.html",
   "portable": {
     "name": "LingHuan-Overlay-Portable.zip",
-    "size": 164410792,
-    "sha256": "f5f52f7e7425fb6a00ccc063e16d9e06ec7efacca0efdbb83f563d561f3d06af",
+    "size": 164411591,
+    "sha256": "4b6c9d9a56a9d55f717cb53d8287fd563f5a210777daa7b2e44a77301516997b",
     "urls": [
-      "https://github.cnxiaobai.com/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.8/LingHuan-Overlay-Portable.zip",
-      "https://jiashu.1win.eu.org/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.8/LingHuan-Overlay-Portable.zip",
-      "https://proxy.baguoyuyan.com/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.8/LingHuan-Overlay-Portable.zip",
-      "https://github.ednovas.xyz/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.8/LingHuan-Overlay-Portable.zip",
-      "https://cdn.gh-proxy.com/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.8/LingHuan-Overlay-Portable.zip",
-      "https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.8/LingHuan-Overlay-Portable.zip"
+      "https://github.cnxiaobai.com/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.9/LingHuan-Overlay-Portable.zip",
+      "https://jiashu.1win.eu.org/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.9/LingHuan-Overlay-Portable.zip",
+      "https://proxy.baguoyuyan.com/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.9/LingHuan-Overlay-Portable.zip",
+      "https://github.ednovas.xyz/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.9/LingHuan-Overlay-Portable.zip",
+      "https://cdn.gh-proxy.com/https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.9/LingHuan-Overlay-Portable.zip",
+      "https://github.com/hezaixuan/linghuan-overlay/releases/download/v1.0.9/LingHuan-Overlay-Portable.zip"
     ]
   }
 }
